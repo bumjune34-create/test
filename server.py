@@ -36,7 +36,11 @@ for col in ("sid TEXT", "wrong INTEGER"):
 db.execute("CREATE TABLE IF NOT EXISTS favorites(user_id INTEGER, subject TEXT, question TEXT, "
            "PRIMARY KEY(user_id, subject, question))")
 db.execute("CREATE TABLE IF NOT EXISTS subjects(name TEXT PRIMARY KEY)")
-db.execute("CREATE TABLE IF NOT EXISTS cards(id INTEGER PRIMARY KEY, subject TEXT, text TEXT)")
+db.execute("CREATE TABLE IF NOT EXISTS cards(id INTEGER PRIMARY KEY, subject TEXT, text TEXT, answer TEXT)")
+try:
+    db.execute("ALTER TABLE cards ADD COLUMN answer TEXT")
+except sqlite3.OperationalError:
+    pass
 SESSION_SEC = 30 * 86400
 
 
@@ -84,15 +88,19 @@ def sync_cards():
         db.execute("INSERT OR IGNORE INTO subjects VALUES(?)", (sb,))
         for c in cs:
             t = (c if isinstance(c, str) else c.get("text", "")).strip()
+            an = "" if isinstance(c, str) else str(c.get("answer", "")).strip()
             if t:
-                db.execute("INSERT INTO cards(subject,text) VALUES(?,?)", (sb, t))
+                db.execute("INSERT INTO cards(subject,text,answer) VALUES(?,?,?)", (sb, t, an))
     db.commit()
 
 
 def save_cards_file():
     """문제 관리 화면에서 고칠 때마다 cards.json 에도 자동 저장 (내 컴퓨터에서 쓸 때 GitHub에 올릴 파일)."""
     try:
-        (HERE / "cards.json").write_text(json.dumps(load_cards(), ensure_ascii=False, indent=2), "utf-8")
+        data = {n: [] for (n,) in db.execute("SELECT name FROM subjects ORDER BY rowid")}
+        for sb, t, an in db.execute("SELECT subject,text,answer FROM cards ORDER BY id"):
+            data.setdefault(sb, []).append({"text": t, "answer": an or ""})
+        (HERE / "cards.json").write_text(json.dumps(data, ensure_ascii=False, indent=2), "utf-8")
     except OSError:
         pass
 
@@ -151,9 +159,11 @@ def view(room, me):
                 "AND a.question=? ORDER BY a.rowid DESC LIMIT 1", (room.sid, me.uid, q["subject"], q["text"])).fetchone()
             d["my"] = {"id": r[0], "fav": bool(r[1])} if r else None
     if room.phase == "end":  # 내 채점표: 이번 시험에서 내가 쓴 답 + 현재 즐겨찾기 여부
-        d["review"] = [{"id": i, "subject": sb, "question": q, "answer": an, "fav": bool(fv)} for i, sb, q, an, fv in db.execute(
+        d["review"] = [{"id": i, "subject": sb, "question": q, "answer": an, "fav": bool(fv), "correct": co or ""} for i, sb, q, an, fv, co in db.execute(
             "SELECT a.rowid,a.subject,a.question,a.answer,(SELECT 1 FROM favorites f WHERE f.user_id=a.user_id "
-            "AND f.subject=a.subject AND f.question=a.question) FROM answers a WHERE a.sid=? AND a.user_id=? "
+            "AND f.subject=a.subject AND f.question=a.question), "
+            "(SELECT c.answer FROM cards c WHERE c.subject=a.subject AND c.text=a.question LIMIT 1) "
+            "FROM answers a WHERE a.sid=? AND a.user_id=? "
             "ORDER BY a.rowid", (room.sid, me.uid))]
     return d
 
@@ -356,8 +366,8 @@ async def history(w, user, uid):
 
 
 async def send_cards(w):
-    rows = db.execute("SELECT id,subject,text FROM cards ORDER BY id").fetchall()
-    lst = [{"name": n, "cards": [{"id": i, "text": t} for i, sb, t in rows if sb == n]}
+    rows = db.execute("SELECT id,subject,text,answer FROM cards ORDER BY id").fetchall()
+    lst = [{"name": n, "cards": [{"id": i, "text": t, "answer": an or ""} for i, sb, t, an in rows if sb == n]}
            for (n,) in db.execute("SELECT name FROM subjects ORDER BY rowid")]
     await ws_send(w, json.dumps({"t": "cards", "list": lst, "local": not os.environ.get("RENDER")}, ensure_ascii=False))
 
@@ -365,6 +375,7 @@ async def send_cards(w):
 async def cards_admin(m, w):
     t, msg = m["t"], None
     name, text = str(m.get("subject", "")).strip()[:20], str(m.get("text", "")).strip()[:200]
+    answer = str(m.get("answer", "")).strip()[:500]
     if t == "cards_add_subject":
         if name:
             db.execute("INSERT OR IGNORE INTO subjects VALUES(?)", (name,))
@@ -375,18 +386,20 @@ async def cards_admin(m, w):
         db.execute("DELETE FROM subjects WHERE name=?", (name,))
     elif t == "cards_add":
         if text:
-            db.execute("INSERT INTO cards(subject,text) SELECT name,? FROM subjects WHERE name=?", (text, name))
+            db.execute("INSERT INTO cards(subject,text,answer) SELECT name,?,? FROM subjects WHERE name=?", (text, answer, name))
         else:
             msg = "문제 내용을 입력하세요."
     elif t == "cards_del":
         db.execute("DELETE FROM cards WHERE id=?", (m.get("id"),))
     elif t == "cards_edit":
         if text:
-            db.execute("UPDATE cards SET text=? WHERE id=?", (text, m.get("id")))
+            db.execute("UPDATE cards SET text=?,answer=? WHERE id=?", (text, answer, m.get("id")))
         else:
             msg = "문제 내용은 비울 수 없어요."
     db.commit()
     save_cards_file()
+    if t == "cards_edit" and not msg:  # 고친 칸은 화면에 이미 반영돼 있어서 다시 그리지 않는다
+        return
     if msg:
         await ws_send(w, err_msg(msg))
     await send_cards(w)

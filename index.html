@@ -103,19 +103,19 @@ function render(){
     <div class="chips" style="margin:0 0 14px" role="tablist">${C.map(x=>`<button class="alt tog ${cur&&x.name===cur.name?"sel":""}" role="tab" data-t="${esc(x.name)}" aria-selected="${!!cur&&x.name===cur.name}">${esc(x.name)} <small>${x.cards.length}</small></button>`).join("")}
       <span class="row" style="gap:6px;flex-wrap:nowrap"><input id="ns" maxlength="20" placeholder="새 과목 이름" style="width:150px" aria-label="새 과목 이름"><button id="adds">+ 추가</button></span></div>
     ${cur?`<div class="panel"><div class="row"><h1 style="font-size:22px;margin:0">${esc(cur.name)} <span class="wait" style="font-size:16px">${cur.cards.length}문제</span></h1><button class="alt" id="ds">이 과목 삭제</button></div>
-      ${cur.cards.map(c=>`<div class="row" style="margin-top:10px;flex-wrap:nowrap"><input data-e="${c.id}" value="${esc(c.text)}" maxlength="200" aria-label="문제 수정"><button class="alt" data-cd="${c.id}">삭제</button></div>`).join("")}
-      <div class="row" style="margin-top:14px;flex-wrap:nowrap"><input id="nc" placeholder="새 문제 입력" maxlength="200"><button id="addc">추가</button></div></div>`:'<div class="panel wait">과목이 없어요. 위에서 새 과목을 추가하세요.</div>'}`;
+      ${cur.cards.map(c=>`<div class="row" style="margin-top:12px;flex-wrap:nowrap;align-items:stretch"><div style="flex:1;display:grid;gap:6px"><input data-e="${c.id}" value="${esc(c.text)}" maxlength="200" aria-label="문제"><input data-ans="${c.id}" value="${esc(c.answer||"")}" maxlength="500" placeholder="정답 입력" aria-label="정답"></div><button class="alt" data-cd="${c.id}">삭제</button></div>`).join("")}
+      <div class="row" style="margin-top:16px;flex-wrap:nowrap;align-items:stretch;border-top:3px dashed var(--ink);padding-top:14px"><div style="flex:1;display:grid;gap:6px"><input id="nc" placeholder="새 문제 입력" maxlength="200" aria-label="새 문제"><input id="na" placeholder="정답 입력" maxlength="500" aria-label="새 문제의 정답"></div><button id="addc">추가</button></div></div>`:'<div class="panel wait">과목이 없어요. 위에서 새 과목을 추가하세요.</div>'}`;
     $("#cb").onclick=()=>{C=null;err="";render()};
-    $("#dl").onclick=()=>{const o={};C.forEach(x=>o[x.name]=x.cards.map(c=>c.text));const l=document.createElement("a");l.href=URL.createObjectURL(new Blob([JSON.stringify(o,null,2)],{type:"application/json"}));l.download="cards.json";l.click()};
+    $("#dl").onclick=()=>{const o={};C.forEach(x=>o[x.name]=x.cards.map(c=>({text:c.text,answer:c.answer||""})));const l=document.createElement("a");l.href=URL.createObjectURL(new Blob([JSON.stringify(o,null,2)],{type:"application/json"}));l.download="cards.json";l.click()};
     a.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{tabName=b.dataset.t;render()});
     const addS=()=>{const n=val("ns");if(n){tabName=n;send({t:"cards_add_subject",subject:n})}};
     $("#adds").onclick=addS;$("#ns").onkeydown=e=>{if(e.key==="Enter")addS()};
     if(cur){
       $("#ds").onclick=()=>{confirm(`'${cur.name}' 과목과 문제 ${cur.cards.length}개를 삭제할까요?`)&&(tabName=null,send({t:"cards_del_subject",subject:cur.name}))};
       a.querySelectorAll("[data-cd]").forEach(b=>b.onclick=()=>send({t:"cards_del",id:+b.dataset.cd}));
-      a.querySelectorAll("[data-e]").forEach(x=>x.onchange=()=>send({t:"cards_edit",id:+x.dataset.e,text:x.value}));
-      const addC=()=>{const x=$("#nc");if(x.value.trim()){focusN=1;send({t:"cards_add",subject:cur.name,text:x.value})}};
-      $("#addc").onclick=addC;$("#nc").onkeydown=e=>{if(e.key==="Enter")addC()};
+      a.querySelectorAll("[data-e]").forEach(x=>{const id=x.dataset.e,y=a.querySelector(`[data-ans="${id}"]`),save=()=>{const c=cur.cards.find(k=>k.id===+id);c.text=x.value;c.answer=y.value;send({t:"cards_edit",id:+id,text:x.value,answer:y.value})};x.onchange=save;y.onchange=save});
+      const addC=()=>{const x=$("#nc");if(x.value.trim()){focusN=1;send({t:"cards_add",subject:cur.name,text:x.value,answer:$("#na").value})}};
+      $("#addc").onclick=addC;$("#nc").onkeydown=e=>{if(e.key==="Enter")$("#na").focus()};$("#na").onkeydown=e=>{if(e.key==="Enter")addC()};
       if(focusN){$("#nc").focus();focusN=null}
     }
     return;
@@ -170,7 +170,7 @@ function render(){
   }
   if(S.phase==="end"){
     a.innerHTML=`<h1>시험 완료</h1><div class="panel"><p style="margin-top:0">틀린 문제를 체크하면 내 즐겨찾기(오답)에 저장돼요.</p>
-    ${S.review.map(r=>`<label style="display:flex;gap:10px;align-items:flex-start;border-top:2px solid #dbe6f3;padding:10px 0;margin:0"><input type="checkbox" data-m="${r.id}" ${r.fav?"checked":""} style="width:24px;height:24px;flex:none;margin-top:4px"><span><b>[${esc(r.subject)}]</b> ${esc(r.question)}<br><span class="wait">내 답: ${esc(r.answer||"(입력 없음)")}</span></span></label>`).join("")}</div>
+    ${S.review.map(r=>`<label style="display:flex;gap:10px;align-items:flex-start;border-top:2px solid #dbe6f3;padding:10px 0;margin:0"><input type="checkbox" data-m="${r.id}" ${r.fav?"checked":""} style="width:24px;height:24px;flex:none;margin-top:4px"><span><b>[${esc(r.subject)}]</b> ${esc(r.question)}<br><span class="wait">내 답: ${esc(r.answer||"(입력 없음)")}</span><br><span style="color:#1d7a33"><b>정답: ${esc(r.correct||"(정답이 입력되지 않았어요)")}</b></span></span></label>`).join("")}</div>
     <div class="panel">${isHost?`<button id="back">대기실로 돌아가기</button>`:`<p class="wait" style="margin:0">방장이 대기실로 돌아갈 때까지 기다려 주세요.</p>`}</div>`;
     a.querySelectorAll("[data-m]").forEach(c=>c.onchange=()=>send({t:"mark",id:+c.dataset.m,wrong:c.checked}));
     if(isHost)$("#back").onclick=()=>send({t:"back"});
