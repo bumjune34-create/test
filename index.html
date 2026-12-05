@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>카드 시험 온라인</title>
+<link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#cfe8ff;--ink:#16304d;--white:#fff;--pri:#ff7a1a;--pri-d:#c9570a;--ok:#2fae4a}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:17px/1.5 "Jua","Malgun Gothic","Apple SD Gothic Neo","Noto Sans CJK KR",sans-serif}
+#app{max-width:860px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:30px;margin:0 0 6px}
+.sub{margin:0 0 18px;opacity:.75}
+.panel{background:var(--white);border:3px solid var(--ink);border-radius:16px;padding:20px;box-shadow:0 5px 0 var(--ink);margin-bottom:18px}
+label{display:block;margin:12px 0 4px}
+input,select,textarea{width:100%;font:inherit;color:var(--ink);border:3px solid var(--ink);border-radius:10px;padding:10px 12px;background:#fff}
+textarea{min-height:130px;resize:vertical}
+textarea:disabled{background:#e8f6ea}
+button{font:inherit;cursor:pointer;border:3px solid var(--ink);border-radius:12px;padding:10px 22px;background:var(--pri);color:#fff;box-shadow:0 4px 0 var(--pri-d);transition:transform .08s,box-shadow .08s}
+button:active{transform:translateY(3px);box-shadow:0 1px 0 var(--pri-d)}
+button.alt{background:#fff;color:var(--ink);box-shadow:0 4px 0 var(--ink)}
+button.on{background:var(--ok);box-shadow:0 4px 0 #1d7a33}
+button.tog{padding:6px 16px;box-shadow:0 3px 0 var(--ink)}
+button.tog.sel{background:#ffe08a}
+button:disabled{opacity:.5;cursor:not-allowed}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:4px solid #7a5cff;outline-offset:2px}
+.chars{display:flex;flex-wrap:wrap;gap:8px}
+.chars button{font-size:30px;padding:6px 12px;background:#fff;box-shadow:0 3px 0 var(--ink)}
+.chars button.sel{background:#ffe08a}
+.slots{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.slot{border:3px solid var(--ink);border-radius:14px;min-height:170px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center;padding:8px}
+.slot.empty{background:#e9f2fb;border-style:dashed;opacity:.7}
+.slot .face{font-size:54px;line-height:1.1}
+.slot .crown{font-size:20px;height:24px}
+.slot .you{font-size:14px;background:var(--ink);color:#fff;border-radius:8px;padding:0 8px}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+.badge{display:inline-block;background:#ffe08a;border:3px solid var(--ink);border-radius:999px;padding:0 16px}
+.q{text-align:center;padding:12px 0 18px}
+.q h2{font-size:clamp(24px,5vw,38px);margin:12px 0 0;line-height:1.35;word-break:keep-all}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.chip{border:3px solid var(--ink);border-radius:999px;padding:0 14px;background:#fff}
+.chip.done{background:#c9f2d0}
+.ans{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-top:6px}
+.ans div{border:3px solid var(--ink);border-radius:12px;padding:12px;white-space:pre-wrap;word-break:break-word;min-height:80px}
+.ans b{display:block;margin-bottom:4px}
+.err{background:#ffd6d6;border:3px solid #b02a2a;border-radius:10px;padding:8px 12px;margin-top:12px}
+.wait{opacity:.7}
+@media (max-width:640px){.slots{grid-template-columns:repeat(2,1fr)}}
+@media (prefers-reduced-motion:reduce){button{transition:none}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+const CH=["🐥","🐱","🐶","🐰","🦊","🐼","🐸","🐧"], COL=["#7fc0ff","#ff8f8f","#ffd84d","#7fdc8a"];
+let ws,S=null,U=null,H=null,C=null,focusN=null,favMode=false,subjSel=null,localMode=true,tabName=null,users=[],char=CH[0],room=new URLSearchParams(location.search).get("room")||"main",draft="",lastQ=-1,err="",subj="";
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const send=o=>ws&&ws.readyState===1&&ws.send(JSON.stringify(o));
+
+const ld=()=>{try{return localStorage.getItem("tok")||""}catch(e){return ""}};
+const sv=t=>{try{t?localStorage.setItem("tok",t):localStorage.removeItem("tok")}catch(e){}};
+function connect(first){
+  ws=new WebSocket((location.protocol==="https:"?"wss://":"ws://")+location.host+"/ws");
+  ws.onopen=()=>send(first);
+  ws.onmessage=e=>{const m=JSON.parse(e.data);
+    if(m.t==="error"){err=m.msg;if(!U)sv("")}
+    else if(m.t==="authed"){U=m;char=m.char;S=null;err="";sv(m.token);if(m.admin)send({t:"admin_list"})}
+    else if(m.t==="users"){users=m.list;err=""}
+    else if(m.t==="history"){H=m;err=""}
+    else if(m.t==="cards"){C=m.list;localMode=m.local;err=""}
+    else{S=m;err=""}
+    render()};
+  ws.onclose=()=>{if(U||S)err="연결이 끊어졌어요. 다시 로그인해 주세요.";U=S=null;render()};
+}
+const login=m=>ws&&ws.readyState===1?send(m):connect(m);
+const val=id=>$("#"+id).value.trim();
+const adminHTML=()=>`<div class="panel"><h1 style="font-size:22px">계정 관리</h1>
+  <div class="ans" style="margin-bottom:14px">${users.map(u=>`<div><b>${esc(u.nick)}${u.admin?" 👑":""}</b>${esc(u.username)}<br><button class="alt" data-hist="${u.id}" style="padding:2px 12px;margin-top:6px">기록</button>${u.admin?"":` <button class="alt" data-del="${u.id}" style="padding:2px 12px;margin-top:6px">삭제</button>`}</div>`).join("")}</div>
+  <div class="row" style="align-items:end"><div style="flex:1;min-width:120px"><label for="nu">아이디</label><input id="nu"></div>
+  <div style="flex:1;min-width:120px"><label for="np">비밀번호</label><input id="np"></div>
+  <div style="flex:1;min-width:120px"><label for="nn">닉네임</label><input id="nn" maxlength="12"></div>
+  <button id="add">계정 추가</button></div></div>`;
+
+function render(){
+  const a=$("#app");
+  if(!U){
+    a.innerHTML=`<h1>카드 시험 온라인</h1><p class="sub">선생님이 만들어 준 아이디로 로그인하세요.</p>
+    <div class="panel"><label for="un">아이디</label><input id="un" autocomplete="username">
+    <label for="pw">비밀번호</label><input id="pw" type="password" autocomplete="current-password">
+    ${err?`<div class="err" role="alert">${esc(err)}</div>`:""}
+    <p style="margin:18px 0 0"><button id="go">로그인</button></p></div>`;
+    const go=()=>login({t:"login",username:val("un"),password:$("#pw").value});
+    $("#go").onclick=go;$("#pw").onkeydown=e=>{if(e.key==="Enter")go()};
+    return;
+  }
+  if(C){
+    const cur=C.find(x=>x.name===tabName)||C[0];
+    a.innerHTML=`<div class="row" style="margin-bottom:12px"><h1 style="margin:0">문제 관리</h1><span><button id="dl" class="alt">cards.json 내려받기</button> <button id="cb" class="alt">돌아가기</button></span></div>
+    ${err?`<div class="err" role="alert">${esc(err)}</div>`:""}
+    <div class="panel" style="padding:10px 16px">${localMode?"✅ 고친 내용이 이 컴퓨터의 cards.json에 자동 저장돼요. 이 파일을 GitHub에 올리면 인터넷 서버에도 반영돼요.":"⚠️ 인터넷 서버에서 고친 내용은 서버가 잠들면 사라져요. 문제 수정은 내 컴퓨터에서 하고 cards.json을 GitHub에 올려 주세요."}</div>
+    <div class="chips" style="margin:0 0 14px" role="tablist">${C.map(x=>`<button class="alt tog ${cur&&x.name===cur.name?"sel":""}" role="tab" data-t="${esc(x.name)}" aria-selected="${!!cur&&x.name===cur.name}">${esc(x.name)} <small>${x.cards.length}</small></button>`).join("")}
+      <span class="row" style="gap:6px;flex-wrap:nowrap"><input id="ns" maxlength="20" placeholder="새 과목 이름" style="width:150px" aria-label="새 과목 이름"><button id="adds">+ 추가</button></span></div>
+    ${cur?`<div class="panel"><div class="row"><h1 style="font-size:22px;margin:0">${esc(cur.name)} <span class="wait" style="font-size:16px">${cur.cards.length}문제</span></h1><button class="alt" id="ds">이 과목 삭제</button></div>
+      ${cur.cards.map(c=>`<div class="row" style="margin-top:10px;flex-wrap:nowrap"><input data-e="${c.id}" value="${esc(c.text)}" maxlength="200" aria-label="문제 수정"><button class="alt" data-cd="${c.id}">삭제</button></div>`).join("")}
+      <div class="row" style="margin-top:14px;flex-wrap:nowrap"><input id="nc" placeholder="새 문제 입력" maxlength="200"><button id="addc">추가</button></div></div>`:'<div class="panel wait">과목이 없어요. 위에서 새 과목을 추가하세요.</div>'}`;
+    $("#cb").onclick=()=>{C=null;err="";render()};
+    $("#dl").onclick=()=>{const o={};C.forEach(x=>o[x.name]=x.cards.map(c=>c.text));const l=document.createElement("a");l.href=URL.createObjectURL(new Blob([JSON.stringify(o,null,2)],{type:"application/json"}));l.download="cards.json";l.click()};
+    a.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{tabName=b.dataset.t;render()});
+    const addS=()=>{const n=val("ns");if(n){tabName=n;send({t:"cards_add_subject",subject:n})}};
+    $("#adds").onclick=addS;$("#ns").onkeydown=e=>{if(e.key==="Enter")addS()};
+    if(cur){
+      $("#ds").onclick=()=>{confirm(`'${cur.name}' 과목과 문제 ${cur.cards.length}개를 삭제할까요?`)&&(tabName=null,send({t:"cards_del_subject",subject:cur.name}))};
+      a.querySelectorAll("[data-cd]").forEach(b=>b.onclick=()=>send({t:"cards_del",id:+b.dataset.cd}));
+      a.querySelectorAll("[data-e]").forEach(x=>x.onchange=()=>send({t:"cards_edit",id:+x.dataset.e,text:x.value}));
+      const addC=()=>{const x=$("#nc");if(x.value.trim()){focusN=1;send({t:"cards_add",subject:cur.name,text:x.value})}};
+      $("#addc").onclick=addC;$("#nc").onkeydown=e=>{if(e.key==="Enter")addC()};
+      if(focusN){$("#nc").focus();focusN=null}
+    }
+    return;
+  }
+  if(H){
+    a.innerHTML=`<div class="row" style="margin-bottom:12px"><h1 style="margin:0">${esc(H.nick)}의 기록</h1><button id="hb" class="alt">돌아가기</button></div>
+    <div class="panel"><p style="margin-top:0">푼 문제 <b>${H.total}</b>개 · 채점한 ${H.graded}개 중 틀린 문제 <b>${H.wrong}</b>개 · 즐겨찾기(오답) <b>${H.favs}</b>개</p>
+    <div class="ans">${H.subjects.map(x=>`<div><b>${esc(x.subject)}</b>푼 문제 ${x.n}개<br>틀림 ${x.wrong}개</div>`).join("")||'<span class="wait">아직 기록이 없어요.</span>'}</div></div>
+    <div class="panel"><b>최근 기록</b>${H.recent.map(r=>`<div style="border-top:2px solid #dbe6f3;padding:8px 0"><span class="wait">${new Date(r.ts*1000).toLocaleString("ko-KR")}</span> [${esc(r.subject)}] ${esc(r.question)}${r.wrong?" ❌":""}<br><span class="wait">답: ${esc(r.answer||"(입력 없음)")}</span></div>`).join("")}</div>`;
+    $("#hb").onclick=()=>{H=null;render()};
+    return;
+  }
+  if(!S){
+    a.innerHTML=`<div class="row" style="margin-bottom:12px"><h1 style="margin:0">안녕, ${esc(U.nick)}</h1><span>${U.admin?'<button id="cm" class="alt">문제 관리</button> ':""}<button id="hist" class="alt">내 기록</button> <button id="out" class="alt">로그아웃</button></span></div>
+    <div class="panel"><label for="room" style="margin-top:0">방 코드</label><input id="room" maxlength="12" value="${esc(room)}">
+    ${err?`<div class="err" role="alert">${esc(err)}</div>`:""}
+    <p style="margin:18px 0 0"><button id="go">입장하기</button></p></div>${U.admin?adminHTML():""}`;
+    $("#go").onclick=()=>{room=val("room");err="";send({t:"join",room})};
+    $("#hist").onclick=()=>send({t:"history"});
+    $("#out").onclick=()=>{sv("");ws.close()};
+    if(U.admin){
+      $("#cm").onclick=()=>send({t:"cards_get"});
+      a.querySelectorAll("[data-hist]").forEach(b=>b.onclick=()=>send({t:"history",uid:+b.dataset.hist}));
+      a.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>confirm("이 계정을 삭제할까요?")&&send({t:"admin_del",id:+b.dataset.del}));
+      $("#add").onclick=()=>{err="";send({t:"admin_add",username:val("nu"),password:$("#np").value,nick:val("nn")})};
+    }
+    return;
+  }
+  const isHost=S.host===S.me, me=S.players.find(p=>p.id===S.me);
+  if(S.phase!=="exam")lastQ=-1;
+  if(S.phase==="lobby"){
+    const slots=[0,1,2,3].map(i=>{const p=S.players[i];
+      return p?`<div class="slot" style="background:${COL[i]}"><div class="crown">${p.id===S.host?"👑":""}</div><div class="face">${p.char}</div><div>${esc(p.nick)}</div>${p.id===S.me?'<span class="you">나</span>':""}</div>`
+      :`<div class="slot empty"><div class="face">＋</div><div>빈 자리</div></div>`}).join("");
+    const sel=(subjSel||S.subjects).filter(x=>S.subjects.includes(x)),total=sel.reduce((n,x)=>n+S.counts[x],0);
+    a.innerHTML=`<div class="row" style="margin-bottom:6px"><h1 style="margin:0">대기실</h1><button id="lv" class="alt">나가기</button></div><p class="sub">방 코드 <b>${esc(S.code)}</b> · ${S.players.length} / 4명</p>
+    <div class="panel"><div class="slots">${slots}</div></div>
+    <div class="panel">${isHost?`<b>시험 과목 (여러 개 골라 섞어서 칠 수 있어요)</b>
+      <div class="chips" style="margin:10px 0 14px">${S.subjects.map(x=>`<button class="alt tog ${sel.includes(x)?"sel":""}" data-s="${esc(x)}" aria-pressed="${sel.includes(x)}">${esc(x)} <small>${S.counts[x]}</small></button>`).join("")}<button class="alt tog" id="all">${sel.length===S.subjects.length?"전체 해제":"전체 선택"}</button></div>
+      <div class="row"><span>선택한 문제 <b>${total}</b>개를 섞어서 풀어요</span><button id="start" ${sel.length?"":"disabled"}>시험 시작</button></div>
+      <label style="display:flex;gap:8px;align-items:center;margin-top:14px"><input type="checkbox" id="fav" ${favMode?"checked":""} style="width:24px;height:24px">틀린 문제만 다시 풀기 (방 사람들이 체크한 문제)</label>
+      ${err?`<div class="err" role="alert">${esc(err)}</div>`:""}`
+      :`<p class="wait" style="margin:0">방장이 과목을 정하고 시험을 시작할 때까지 기다리는 중이에요.</p>`}</div>`;
+    $("#lv").onclick=()=>send({t:"leave"});
+    if(isHost){
+      a.querySelectorAll("[data-s]").forEach(b=>b.onclick=()=>{const x=b.dataset.s;subjSel=sel.includes(x)?sel.filter(y=>y!==x):[...sel,x];render()});
+      $("#all").onclick=()=>{subjSel=sel.length===S.subjects.length?[]:[...S.subjects];render()};
+      $("#fav").onchange=e=>favMode=e.target.checked;
+      $("#start").onclick=()=>send({t:"start",subjects:sel,fav:favMode});
+    }
+    return;
+  }
+  if(S.phase==="end"){
+    a.innerHTML=`<h1>시험 완료</h1><div class="panel"><p style="margin-top:0">틀린 문제를 체크하면 내 즐겨찾기(오답)에 저장돼요.</p>
+    ${S.review.map(r=>`<label style="display:flex;gap:10px;align-items:flex-start;border-top:2px solid #dbe6f3;padding:10px 0;margin:0"><input type="checkbox" data-m="${r.id}" ${r.fav?"checked":""} style="width:24px;height:24px;flex:none;margin-top:4px"><span><b>[${esc(r.subject)}]</b> ${esc(r.question)}<br><span class="wait">내 답: ${esc(r.answer||"(입력 없음)")}</span></span></label>`).join("")}</div>
+    <div class="panel">${isHost?`<button id="back">대기실로 돌아가기</button>`:`<p class="wait" style="margin:0">방장이 대기실로 돌아갈 때까지 기다려 주세요.</p>`}</div>`;
+    a.querySelectorAll("[data-m]").forEach(c=>c.onchange=()=>send({t:"mark",id:+c.dataset.m,wrong:c.checked}));
+    if(isHost)$("#back").onclick=()=>send({t:"back"});
+    return;
+  }
+  if(S.qi!==lastQ){draft="";lastQ=S.qi}
+  const rev=S.answers, last=S.qi===S.total-1;
+  const chips=S.players.map(p=>`<span class="chip ${p.done?"done":""}">${p.char} ${esc(p.nick)} ${p.done?"✓ 완료":"입력 중"}</span>`).join("");
+  a.innerHTML=`<div class="row"><h1 style="margin:0">카드 시험</h1><b>${S.qi+1} / ${S.total}</b></div>
+  <div class="panel q"><span class="badge">${esc(S.question.subject)}</span><h2>${esc(S.question.text)}</h2></div>
+  <div class="panel">${rev?`<div class="ans">${S.players.map(p=>`<div style="background:${COL[S.players.indexOf(p)]}33"><b>${p.char} ${esc(p.nick)}</b>${esc(rev[p.id]||"(입력 없음)")}</div>`).join("")}</div>
+    ${S.my?`<label style="display:flex;gap:10px;align-items:center;margin:16px 0 0"><input type="checkbox" id="wr" ${S.my.fav?"checked":""} style="width:26px;height:26px">이 문제 틀렸어요 (내 오답 목록에 저장)</label>`:""}
+    <p style="margin:18px 0 0">${isHost?`<button id="next">${last?"시험 끝내기":"다음 문제"}</button>`:`<span class="wait">방장이 다음 문제로 넘길 때까지 기다리는 중이에요.</span>`}</p>`
+  :`<label for="ans" style="margin-top:0">내 답안</label><textarea id="ans" ${me.done?"disabled":""}>${esc(draft)}</textarea>
+    <p style="margin:14px 0 0"><button id="done" class="${me.done?"on":""}">${me.done?"입력완료 취소":"입력완료"}</button></p>
+    <div class="chips">${chips}</div>`}</div>`;
+  if(rev){if(S.my)$("#wr").onchange=e=>send({t:"mark",id:S.my.id,wrong:e.target.checked});isHost&&($("#next").onclick=()=>send({t:"next"}));return}
+  const ta=$("#ans");ta.oninput=()=>draft=ta.value;
+  if(!me.done){ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length)}
+  $("#done").onclick=()=>{draft=ta.value;send({t:"done",on:!me.done,text:draft})};
+}
+const t0=ld();if(t0)connect({t:"resume",token:t0});render();
+</script>
+</body>
+</html>

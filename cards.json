@@ -1,0 +1,352 @@
+{
+  "미술": [
+    {
+      "text": "미적체험영역 3~4학년군 과정기능",
+      "favorite": false
+    },
+    {
+      "text": "미적체험영역 3~4학년군 지식이해",
+      "favorite": false
+    },
+    {
+      "text": "미적체험영역 3~4학년군 가치태도",
+      "favorite": false
+    },
+    {
+      "text": "미적체험영역 5~6학년군 과정기능",
+      "favorite": false
+    },
+    {
+      "text": "미적체험영역 5~6학년군 지식이해",
+      "favorite": false
+    },
+    {
+      "text": "미적체험영역 5~6학년군 가치태도",
+      "favorite": false
+    },
+    {
+      "text": "표현영역 3~4학년군 과정기능",
+      "favorite": false
+    },
+    {
+      "text": "표현영역 3~4학년군 지식이해",
+      "favorite": true
+    },
+    {
+      "text": "표현영역 3~4학년군 가치태도",
+      "favorite": false
+    },
+    {
+      "text": "표현영역 5~6학년군 과정기능",
+      "favorite": false
+    },
+    {
+      "text": "표현영역 5~6학년군 지식이해",
+      "favorite": false
+    },
+    {
+      "text": "표현영역 5~6학년군 가치태도",
+      "favorite": false
+    },
+    {
+      "text": "감상영역 3~4학년군 과정기능",
+      "favorite": false
+    },
+    {
+      "text": "감상영역 3~4학년군 지식이해",
+      "favorite": false
+    },
+    {
+      "text": "감상영역 3~4학년군 가치태도",
+      "favorite": false
+    },
+    {
+      "text": "감상영역 5~6학년군 과정기능",
+      "favorite": false
+    },
+    {
+      "text": "감상영역 5~6학년군 지식이해",
+      "favorite": false
+    },
+    {
+      "text": "감상영역 5~6학년군 가치태도",
+      "favorite": false
+    }
+  ],
+  "체육": [
+    {
+      "text": "운동영역 3~4학년 가치태도",
+      "favorite": false
+    },
+    {
+      "text": "운동영역 5~6학년 가치태도",
+      "favorite": false
+    },
+    {
+      "text": "스포츠영역 5~6학년 가치태도",
+      "favorite": false
+    },
+    {
+      "text": "스포츠영역 3~4학년 가치태도",
+      "favorite": false
+    },
+    {
+      "text": "표현영역 3~4학년 가치태도",
+      "favorite": false
+    },
+    {
+      "text": "표현영역 5~6학년 가치태도",
+      "favorite": false
+    }
+  ],
+  "음악": [
+    {
+      "text": "연주영역 3-4학년군 지식이해",
+      "favorite": false
+    },
+    {
+      "text": "연주영역 3-4학년군 과정기능",
+      "favorite": false
+    },
+    {
+      "text": "연주영역 3-4학년군 가치태도",
+      "favorite": false
+    },
+    {
+      "text": "연주영역 5~6학년군 지식이해",
+      "favorite": true
+    },
+    {
+      "text": "연주영역 5~6학년군 과정기능",
+      "favorite": false
+    },
+    {
+      "text": "연주영역 5~6학년군 가치태도",
+      "favorite": false
+    },
+    {
+      "text": "감상영역 3~4학년군 지식이해",
+      "favorite": false
+    },
+    {
+      "text": "감상영역 3~4학년군 과정기능",
+      "favorite": false
+    },
+    {
+      "text": "감상영역 3~4학년군 가치태도",
+      "favorite": false
+    },
+    {
+      "text": "감상영역 5~6학년군 지식이해",
+      "favorite": false
+    },
+    {
+      "text": "감상영역 5~6학년군 과정기능",
+      "favorite": false
+    },
+    {
+      "text": "감상영역 5~6학년군 가치태도",
+      "favorite": false
+    },
+    {
+      "text": "창작영역 3~4학년군 지식이해",
+      "favorite": false
+    },
+    {
+      "text": "창작영역 3~4학년군 과정기능",
+      "favorite": false
+    },
+    {
+      "text": "창작영역 3~4학년군 가치태도",
+      "favorite": false
+    },
+    {
+      "text": "창작영역 5~6학년군 지식이해",
+      "favorite": false
+    },
+    {
+      "text": " 창작영역 5~6학년군 과정기능",
+      "favorite": true
+    },
+    {
+      "text": "창작영역 5~6학년군 가치태도",
+      "favorite": false
+    }
+  ],
+  "바생": [
+    {
+      "text": "우리는 누구로 살아갈까 - 지식이해",
+      "favorite": false
+    },
+    {
+      "text": "우리는 누구로 살아갈까 - 과정기능",
+      "favorite": false
+    },
+    {
+      "text": "우리는 누구로 살아갈까 - 가치태도",
+      "favorite": true
+    },
+    {
+      "text": "우리는 어디서 살아갈까 -  지식이해",
+      "favorite": false
+    },
+    {
+      "text": "우리는 어디서 살아갈까 - 과정기능",
+      "favorite": false
+    },
+    {
+      "text": "우리는 어디서 살아갈까 - 가치태도",
+      "favorite": false
+    },
+    {
+      "text": "우리는 지금 어떻게 살아갈까 -  지식이해",
+      "favorite": true
+    },
+    {
+      "text": "우리는 지금 어떻게 살아갈까 - 과정기능",
+      "favorite": false
+    },
+    {
+      "text": "우리는 지금 어떻게 살아갈까 - 가치태도",
+      "favorite": false
+    },
+    {
+      "text": "우리는 무엇을 하며 살아갈까 -  지식이해",
+      "favorite": false
+    },
+    {
+      "text": "우리는 무엇을 하며 살아갈까 - 과정기능",
+      "favorite": false
+    },
+    {
+      "text": "우리는 무엇을 하며 살아갈까 - 가치태도",
+      "favorite": false
+    }
+  ],
+  "즐생": [
+    {
+      "text": "체험 - 지식이해",
+      "favorite": false
+    },
+    {
+      "text": "체험 - 과정기능",
+      "favorite": false
+    },
+    {
+      "text": "체험 - 가치태도",
+      "favorite": false
+    },
+    {
+      "text": "표현 - 지식이해",
+      "favorite": false
+    },
+    {
+      "text": "표현 - 과정기능",
+      "favorite": true
+    },
+    {
+      "text": "표현 - 가치태도",
+      "favorite": false
+    },
+    {
+      "text": "감상 - 지식이해",
+      "favorite": false
+    },
+    {
+      "text": "감상 - 과정기능",
+      "favorite": false
+    },
+    {
+      "text": "감상 - 가치태도",
+      "favorite": true
+    }
+  ],
+  "건생": [
+    {
+      "text": "건강한 몸 - 지식이해",
+      "favorite": false
+    },
+    {
+      "text": "건강한 몸 - 과정기능",
+      "favorite": false
+    },
+    {
+      "text": "건강한 몸 - 가치태도",
+      "favorite": false
+    },
+    {
+      "text": "활기찬 움직임 - 지식이해",
+      "favorite": false
+    },
+    {
+      "text": "활기찬 움직임 - 과정기능",
+      "favorite": false
+    },
+    {
+      "text": "활기찬 움직임 - 가치태도",
+      "favorite": false
+    },
+    {
+      "text": "창의적 표현 - 지식이해",
+      "favorite": false
+    },
+    {
+      "text": "창의적 표현 - 과정기능",
+      "favorite": false
+    },
+    {
+      "text": "창의적 표현 - 가치태도",
+      "favorite": false
+    }
+  ],
+  "슬생": [
+    {
+      "text": "우리는 누구로 살아갈까 - 지식이해",
+      "favorite": false
+    },
+    {
+      "text": "우리는 누구로 살아갈까 - 과정기능",
+      "favorite": false
+    },
+    {
+      "text": "우리는 누구로 살아갈까 - 가치태도",
+      "favorite": false
+    },
+    {
+      "text": "우리는 어디서 살아갈까 - 지식이해",
+      "favorite": true
+    },
+    {
+      "text": "우리는 어디서 살아갈까 - 과정기능",
+      "favorite": false
+    },
+    {
+      "text": "우리는 어디서 살아갈까 - 가치태도",
+      "favorite": false
+    },
+    {
+      "text": "우리는 지금 어떻게 살아갈까 - 지식이해",
+      "favorite": false
+    },
+    {
+      "text": "우리는 지금 어떻게 살아갈까 - 과정기능",
+      "favorite": false
+    },
+    {
+      "text": "우리는 지금 어떻게 살아갈까 - 가치태도",
+      "favorite": false
+    },
+    {
+      "text": "우리는 무엇을 하며 살아갈까 - 지식이해",
+      "favorite": false
+    },
+    {
+      "text": "우리는 무엇을 하며 살아갈까 - 과정기능",
+      "favorite": false
+    },
+    {
+      "text": "우리는 무엇을 하며 살아갈까 - 가치태도",
+      "favorite": false
+    }
+  ]
+}

@@ -1,0 +1,468 @@
+"""과목별 카드 시험 - 온라인 서버 (파이썬 3 기본 기능만 사용, 설치 불필요)
+실행: python server.py  ->  브라우저에서 http://localhost:8000
+배포 서비스(Render 등)에서는 PORT 환경변수를 자동으로 사용합니다.
+계정: users.json 의 계정을 서버가 켜질 때마다 불러옵니다 (make_users.py 로 추가/수정).
+로그인: users.json 이 없고 계정도 없을 때만, 처음 실행하면 관리자(admin) 계정이 만들어지고 비밀번호가 화면에 나옵니다.
+(ADMIN_PASSWORD 환경변수로 직접 정할 수도 있어요.) 나머지 계정은 관리자가 화면에서 만듭니다.
+문제는 cards.json 이 기준입니다. 내 컴퓨터에서 '문제 관리' 화면으로 고치면 cards.json 에 자동 저장되고,
+그 파일을 GitHub에 올리면 인터넷 서버에도 반영됩니다. (메모장으로 직접 고쳐도 됩니다.)
+답안 기록은 DATA_DIR(기본: 이 폴더)의 exam.db(SQLite)의 answers 표에 쌓입니다.
+"""
+import asyncio, base64, hashlib, hmac, json, os, random, secrets, sqlite3, struct, time
+from pathlib import Path
+
+HERE = Path(__file__).parent
+GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+CHARS = ["🐥", "🐱", "🐶", "🐰", "🦊", "🐼", "🐸", "🐧"]
+DEFAULT = {"미술": ["표현영역 3~4학년군 가치태도", "감상영역 5~6학년군 지식이해"], "체육": [], "음악": []}
+MAX_PLAYERS = 4
+
+DATA_DIR = Path(os.environ.get("DATA_DIR", HERE))  # 배포 시 영구 디스크 경로를 여기에 지정
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+db = sqlite3.connect(DATA_DIR / "exam.db")
+db.execute("CREATE TABLE IF NOT EXISTS answers(ts REAL, room TEXT, nick TEXT, subject TEXT, question TEXT, answer TEXT)")
+try:
+    db.execute("ALTER TABLE answers ADD COLUMN user_id INTEGER")
+except sqlite3.OperationalError:
+    pass
+db.execute("CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, username TEXT UNIQUE, pw TEXT, "
+           "nick TEXT UNIQUE, char TEXT, admin INTEGER DEFAULT 0)")
+db.execute("CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, uid INTEGER, ts REAL)")
+for col in ("sid TEXT", "wrong INTEGER"):
+    try:
+        db.execute("ALTER TABLE answers ADD COLUMN " + col)
+    except sqlite3.OperationalError:
+        pass
+db.execute("CREATE TABLE IF NOT EXISTS favorites(user_id INTEGER, subject TEXT, question TEXT, "
+           "PRIMARY KEY(user_id, subject, question))")
+db.execute("CREATE TABLE IF NOT EXISTS subjects(name TEXT PRIMARY KEY)")
+db.execute("CREATE TABLE IF NOT EXISTS cards(id INTEGER PRIMARY KEY, subject TEXT, text TEXT)")
+SESSION_SEC = 30 * 86400
+
+
+def sha(s):
+    return hashlib.sha256(s.encode()).hexdigest()
+
+
+def hash_pw(pw, salt=None):
+    salt = salt or os.urandom(16)
+    return salt.hex() + ":" + hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, 200_000).hex()
+
+
+def check_pw(pw, stored):
+    return hmac.compare_digest(hash_pw(pw, bytes.fromhex(stored.split(":")[0])), stored)
+
+
+def user_row(uid):
+    r = db.execute("SELECT id,username,nick,char,admin FROM users WHERE id=?", (uid,)).fetchone()
+    return dict(zip(("id", "username", "nick", "char", "admin"), r)) if r else None
+
+
+def authed(u):
+    return json.dumps({"t": "authed", "token": u["token"], "nick": u["nick"], "char": u["char"],
+                       "admin": bool(u["admin"])}, ensure_ascii=False)
+
+
+def err_msg(msg):
+    return json.dumps({"t": "error", "msg": msg}, ensure_ascii=False)
+
+
+def load_cards():
+    out = {n: [] for (n,) in db.execute("SELECT name FROM subjects ORDER BY rowid")}
+    for sb, t in db.execute("SELECT subject,text FROM cards ORDER BY id"):
+        out.setdefault(sb, []).append(t)
+    return out
+
+
+def sync_cards():
+    """cards.json(없으면 기본 예시)이 문제의 기준이에요. 서버를 켤 때마다 DB를 이 파일 내용으로 맞춥니다."""
+    f = HERE / "cards.json"
+    data = json.loads(f.read_text("utf-8")) if f.exists() else DEFAULT
+    db.execute("DELETE FROM cards")
+    db.execute("DELETE FROM subjects")
+    for sb, cs in data.items():
+        db.execute("INSERT OR IGNORE INTO subjects VALUES(?)", (sb,))
+        for c in cs:
+            t = (c if isinstance(c, str) else c.get("text", "")).strip()
+            if t:
+                db.execute("INSERT INTO cards(subject,text) VALUES(?,?)", (sb, t))
+    db.commit()
+
+
+def save_cards_file():
+    """문제 관리 화면에서 고칠 때마다 cards.json 에도 자동 저장 (내 컴퓨터에서 쓸 때 GitHub에 올릴 파일)."""
+    try:
+        (HERE / "cards.json").write_text(json.dumps(load_cards(), ensure_ascii=False, indent=2), "utf-8")
+    except OSError:
+        pass
+
+
+def load_users():
+    f = HERE / "users.json"
+    if not f.exists():
+        return
+    for u in json.loads(f.read_text("utf-8")):
+        vals = (u["pw"], u["nick"], u["char"], int(bool(u.get("admin"))))
+        row = db.execute("SELECT id FROM users WHERE username=?", (u["username"].lower(),)).fetchone()
+        if row:
+            db.execute("UPDATE users SET pw=?,nick=?,char=?,admin=? WHERE id=?", vals + (row[0],))
+        else:
+            db.execute("INSERT INTO users(pw,nick,char,admin,username) VALUES(?,?,?,?,?)", vals + (u["username"].lower(),))
+    db.commit()
+
+
+class Player:
+    def __init__(self, pid, nick, char, writer, uid):
+        self.id, self.nick, self.char, self.w, self.uid = pid, nick, char, writer, uid
+        self.done, self.text = False, ""
+
+
+class Room:
+    def __init__(self, code):
+        self.code, self.players, self.host = code, {}, None
+        self.phase, self.deck, self.qi, self.logged, self.sid = "lobby", [], 0, False, ""
+
+    def revealed(self):
+        return self.phase == "exam" and bool(self.players) and all(p.done for p in self.players.values())
+
+    def reset_answers(self):
+        self.logged = False
+        for p in self.players.values():
+            p.done, p.text = False, ""
+
+
+rooms = {}
+
+
+def view(room, me):
+    """사람마다 따로 만들어 보냄: 공개 전에는 다른 사람의 답안을 아예 보내지 않는다."""
+    cards = load_cards()
+    d = {"t": "state", "me": me.id, "code": room.code, "phase": room.phase, "host": room.host,
+         "players": [{"id": p.id, "nick": p.nick, "char": p.char, "done": p.done} for p in room.players.values()],
+         "subjects": [s for s, c in cards.items() if c], "counts": {s: len(c) for s, c in cards.items() if c}}
+    if room.phase == "exam":
+        d.update(qi=room.qi, total=len(room.deck), question=room.deck[room.qi])
+        if room.revealed():
+            d["answers"] = {p.id: p.text for p in room.players.values()}
+            q = room.deck[room.qi]  # 지금 문제에 대한 내 기록(풀면서 틀린 문제 체크용)
+            r = db.execute(
+                "SELECT a.rowid,(SELECT 1 FROM favorites f WHERE f.user_id=a.user_id AND f.subject=a.subject "
+                "AND f.question=a.question) FROM answers a WHERE a.sid=? AND a.user_id=? AND a.subject=? "
+                "AND a.question=? ORDER BY a.rowid DESC LIMIT 1", (room.sid, me.uid, q["subject"], q["text"])).fetchone()
+            d["my"] = {"id": r[0], "fav": bool(r[1])} if r else None
+    if room.phase == "end":  # 내 채점표: 이번 시험에서 내가 쓴 답 + 현재 즐겨찾기 여부
+        d["review"] = [{"id": i, "subject": sb, "question": q, "answer": an, "fav": bool(fv)} for i, sb, q, an, fv in db.execute(
+            "SELECT a.rowid,a.subject,a.question,a.answer,(SELECT 1 FROM favorites f WHERE f.user_id=a.user_id "
+            "AND f.subject=a.subject AND f.question=a.question) FROM answers a WHERE a.sid=? AND a.user_id=? "
+            "ORDER BY a.rowid", (room.sid, me.uid))]
+    return d
+
+
+async def ws_send(w, text):
+    b = text.encode()
+    n = len(b)
+    head = bytes([0x81, n]) if n < 126 else bytes([0x81, 126]) + struct.pack(">H", n) if n < 65536 \
+        else bytes([0x81, 127]) + struct.pack(">Q", n)
+    w.write(head + b)
+    await w.drain()
+
+
+async def ws_recv(r, w):
+    while True:
+        b0, b1 = await r.readexactly(2)
+        op, n = b0 & 15, b1 & 127
+        if n == 126:
+            n = struct.unpack(">H", await r.readexactly(2))[0]
+        elif n == 127:
+            n = struct.unpack(">Q", await r.readexactly(8))[0]
+        if n > 65536:
+            return None
+        mask = await r.readexactly(4)
+        data = bytes(c ^ mask[i % 4] for i, c in enumerate(await r.readexactly(n)))
+        if op == 8:
+            return None
+        if op == 9:  # ping -> pong
+            w.write(bytes([0x8A, len(data)]) + data)
+        elif op == 1:
+            return data.decode()
+
+
+async def broadcast(room):
+    if room.revealed() and not room.logged:
+        room.logged = True
+        q = room.deck[room.qi]
+        db.executemany("INSERT INTO answers(ts,room,nick,subject,question,answer,user_id,sid) VALUES(?,?,?,?,?,?,?,?)",
+                       [(time.time(), room.code, p.nick, q["subject"], q["text"], p.text, p.uid, room.sid)
+                        for p in room.players.values()])
+        db.commit()
+    for p in list(room.players.values()):
+        try:
+            await ws_send(p.w, json.dumps(view(room, p), ensure_ascii=False))
+        except Exception:
+            pass
+
+
+async def join(m, w, user):
+    code = (str(m.get("room", "")).strip() or "main")[:12]
+    char = m.get("char") if m.get("char") in CHARS else user["char"]
+    room, err = rooms.get(code), None
+    if room and room.phase != "lobby":
+        err = "이미 시험이 시작된 방이에요."
+    elif room and len(room.players) >= MAX_PLAYERS:
+        err = "방이 가득 찼어요. (최대 4명)"
+    elif room and any(q.uid == user["id"] for q in room.players.values()):
+        err = "이미 이 방에 접속 중이에요."
+    if err:
+        await ws_send(w, err_msg(err))
+        return None, None
+    if char != user["char"]:
+        user["char"] = char
+        db.execute("UPDATE users SET char=? WHERE id=?", (char, user["id"]))
+        db.commit()
+    room = rooms.setdefault(code, Room(code))
+    p = Player(os.urandom(4).hex(), user["nick"], char, w, user["id"])
+    room.players[p.id] = p
+    if room.host is None:
+        room.host = p.id
+    await broadcast(room)
+    return p, room
+
+
+async def act(room, p, t, m):
+    host = room.host == p.id
+    if t == "start" and host and room.phase == "lobby":
+        cards = load_cards()
+        names = [x for x in m["subjects"] if x in cards] if isinstance(m.get("subjects"), list) else list(cards)
+        if m.get("fav"):  # 오답 시험: 방에 있는 사람들이 체크한 문제의 합집합
+            uids = [q.uid for q in room.players.values()]
+            rows = db.execute("SELECT DISTINCT subject,question FROM favorites WHERE user_id IN (%s)"
+                              % ",".join("?" * len(uids)), uids).fetchall()
+            deck = [{"subject": sb, "text": c} for sb, c in rows if sb in names and c in cards.get(sb, [])]
+        else:
+            deck = [{"subject": sb, "text": c} for sb in names for c in cards[sb]]
+        if not deck:
+            await ws_send(p.w, err_msg("틀린 문제로 체크된 문제가 없어요." if m.get("fav") else "문제가 없어요."))
+            return
+        random.shuffle(deck)
+        room.deck, room.qi, room.phase, room.sid = deck, 0, "exam", str(time.time())
+        room.reset_answers()
+    elif t == "done" and room.phase == "exam" and not room.revealed():
+        p.done = bool(m.get("on"))
+        p.text = str(m.get("text", ""))[:500] if p.done else ""
+    elif t == "next" and host and room.revealed():
+        room.qi += 1
+        room.reset_answers()
+        if room.qi >= len(room.deck):
+            room.phase = "end"
+    elif t == "mark" and (room.phase == "end" or room.revealed()):
+        row = db.execute("SELECT subject,question FROM answers WHERE rowid=? AND user_id=? AND sid=?",
+                         (m.get("id"), p.uid, room.sid)).fetchone()
+        if row:
+            wrong = bool(m.get("wrong"))
+            db.execute("UPDATE answers SET wrong=? WHERE rowid=?", (int(wrong), m.get("id")))
+            if wrong:
+                db.execute("INSERT OR IGNORE INTO favorites VALUES(?,?,?)", (p.uid, *row))
+            else:
+                db.execute("DELETE FROM favorites WHERE user_id=? AND subject=? AND question=?", (p.uid, *row))
+            db.commit()
+        return
+    elif t == "back" and host and room.phase == "end":
+        room.phase = "lobby"
+    else:
+        return
+    await broadcast(room)
+
+
+async def leave(room, p):
+    room.players.pop(p.id, None)
+    if not room.players:
+        rooms.pop(room.code, None)
+        return
+    if room.host == p.id:
+        room.host = next(iter(room.players))
+    await broadcast(room)
+
+
+async def login(m, w):
+    u, t = None, m.get("t")
+    if t == "login":
+        row = db.execute("SELECT id,pw FROM users WHERE username=?",
+                         (str(m.get("username", "")).strip().lower(),)).fetchone()
+        if row and await asyncio.to_thread(check_pw, str(m.get("password", "")), row[1]):
+            u = user_row(row[0])
+            u["token"] = secrets.token_urlsafe(32)
+            db.execute("INSERT INTO sessions VALUES(?,?,?)", (sha(u["token"]), u["id"], time.time()))
+            db.commit()
+        msg = "아이디 또는 비밀번호가 틀렸어요."
+    elif t == "resume":
+        tok = str(m.get("token", ""))
+        row = db.execute("SELECT uid FROM sessions WHERE token=? AND ts>?",
+                         (sha(tok), time.time() - SESSION_SEC)).fetchone()
+        u = user_row(row[0]) if row else None
+        if u:
+            u["token"] = tok
+        msg = "다시 로그인해 주세요."
+    else:
+        return None
+    await ws_send(w, authed(u) if u else err_msg(msg))
+    return u
+
+
+async def admin(m, w, user):
+    t, msg = m["t"], None
+    if t == "admin_add":
+        un = str(m.get("username", "")).strip().lower()
+        pw, nick = str(m.get("password", "")), str(m.get("nick", "")).strip()[:12]
+        if not (3 <= len(un) <= 20 and un.isascii() and un.isalnum()):
+            msg = "아이디는 영문/숫자 3~20자로 입력하세요."
+        elif len(pw) < 6:
+            msg = "비밀번호는 6자 이상이어야 해요."
+        elif not nick:
+            msg = "닉네임을 입력하세요."
+        else:
+            try:
+                db.execute("INSERT INTO users(username,pw,nick,char) VALUES(?,?,?,?)",
+                           (un, await asyncio.to_thread(hash_pw, pw), nick, CHARS[0]))
+                db.commit()
+            except sqlite3.IntegrityError:
+                msg = "이미 있는 아이디 또는 닉네임이에요."
+    elif t == "admin_del" and m.get("id") != user["id"]:
+        db.execute("DELETE FROM users WHERE id=?", (m.get("id"),))
+        db.execute("DELETE FROM sessions WHERE uid=?", (m.get("id"),))
+        db.commit()
+    if msg:
+        await ws_send(w, err_msg(msg))
+    rows = db.execute("SELECT id,username,nick,admin FROM users ORDER BY id").fetchall()
+    await ws_send(w, json.dumps({"t": "users", "list": [
+        {"id": i, "username": un, "nick": n, "admin": bool(ad)} for i, un, n, ad in rows]}, ensure_ascii=False))
+
+
+async def history(w, user, uid):
+    if uid != user["id"] and not user["admin"]:
+        return
+    u = user_row(uid)
+    if not u:
+        return
+    total, graded, wrong = db.execute(
+        "SELECT COUNT(*),COUNT(wrong),COALESCE(SUM(wrong),0) FROM answers WHERE user_id=?", (uid,)).fetchone()
+    subjects = [{"subject": sb, "n": n, "wrong": wr} for sb, n, wr in db.execute(
+        "SELECT subject,COUNT(*),COALESCE(SUM(wrong),0) FROM answers WHERE user_id=? GROUP BY subject", (uid,))]
+    recent = [{"ts": ts, "subject": sb, "question": q, "answer": an, "wrong": wr == 1} for ts, sb, q, an, wr in db.execute(
+        "SELECT ts,subject,question,answer,wrong FROM answers WHERE user_id=? ORDER BY rowid DESC LIMIT 40", (uid,))]
+    favs = db.execute("SELECT COUNT(*) FROM favorites WHERE user_id=?", (uid,)).fetchone()[0]
+    await ws_send(w, json.dumps({"t": "history", "nick": u["nick"], "total": total, "graded": graded,
+                                 "wrong": wrong, "favs": favs, "subjects": subjects, "recent": recent},
+                                ensure_ascii=False))
+
+
+async def send_cards(w):
+    rows = db.execute("SELECT id,subject,text FROM cards ORDER BY id").fetchall()
+    lst = [{"name": n, "cards": [{"id": i, "text": t} for i, sb, t in rows if sb == n]}
+           for (n,) in db.execute("SELECT name FROM subjects ORDER BY rowid")]
+    await ws_send(w, json.dumps({"t": "cards", "list": lst, "local": not os.environ.get("RENDER")}, ensure_ascii=False))
+
+
+async def cards_admin(m, w):
+    t, msg = m["t"], None
+    name, text = str(m.get("subject", "")).strip()[:20], str(m.get("text", "")).strip()[:200]
+    if t == "cards_add_subject":
+        if name:
+            db.execute("INSERT OR IGNORE INTO subjects VALUES(?)", (name,))
+        else:
+            msg = "과목 이름을 입력하세요."
+    elif t == "cards_del_subject":
+        db.execute("DELETE FROM cards WHERE subject=?", (name,))
+        db.execute("DELETE FROM subjects WHERE name=?", (name,))
+    elif t == "cards_add":
+        if text:
+            db.execute("INSERT INTO cards(subject,text) SELECT name,? FROM subjects WHERE name=?", (text, name))
+        else:
+            msg = "문제 내용을 입력하세요."
+    elif t == "cards_del":
+        db.execute("DELETE FROM cards WHERE id=?", (m.get("id"),))
+    elif t == "cards_edit":
+        if text:
+            db.execute("UPDATE cards SET text=? WHERE id=?", (text, m.get("id")))
+        else:
+            msg = "문제 내용은 비울 수 없어요."
+    db.commit()
+    save_cards_file()
+    if msg:
+        await ws_send(w, err_msg(msg))
+    await send_cards(w)
+
+
+async def handle(r, w):
+    p = room = None
+    try:
+        head = await r.readuntil(b"\r\n\r\n")
+        lines = head.decode().split("\r\n")
+        path = lines[0].split()[1]
+        h = {k.lower(): v for k, v in (l.split(": ", 1) for l in lines[1:] if ": " in l)}
+        if h.get("upgrade", "").lower() != "websocket":
+            if path.split("?")[0] == "/":
+                body = (HERE / "index.html").read_bytes()
+                w.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"
+                        b"Content-Length: %d\r\nConnection: close\r\n\r\n" % len(body) + body)
+            else:
+                w.write(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            await w.drain()
+            return
+        key = base64.b64encode(hashlib.sha1(h["sec-websocket-key"].encode() + GUID).digest())
+        w.write(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                b"Sec-WebSocket-Accept: " + key + b"\r\n\r\n")
+        await w.drain()
+        user, fails = None, 0
+        while (msg := await ws_recv(r, w)) is not None:
+            m = json.loads(msg)
+            t = str(m.get("t"))
+            if user is None:
+                user = await login(m, w)
+                if user is None:
+                    fails += 1
+                    await asyncio.sleep(1)
+                    if fails >= 5:
+                        break
+            elif p is None:
+                if t == "join":
+                    p, room = await join(m, w, user)
+                elif t == "history":
+                    await history(w, user, int(m.get("uid") or user["id"]))
+                elif t == "cards_get" and user["admin"]:
+                    await send_cards(w)
+                elif t.startswith("cards_") and user["admin"]:
+                    await cards_admin(m, w)
+                elif t.startswith("admin_") and user["admin"]:
+                    await admin(m, w, user)
+            elif t == "leave":
+                await leave(room, p)
+                p = room = None
+                await ws_send(w, authed(user))
+            else:
+                await act(room, p, t, m)
+    except (asyncio.IncompleteReadError, ConnectionError, json.JSONDecodeError, KeyError, IndexError, ValueError, TypeError):
+        pass
+    finally:
+        if p:
+            await leave(room, p)
+        w.close()
+
+
+async def main():
+    load_users()
+    if not db.execute("SELECT 1 FROM users").fetchone():
+        pw = os.environ.get("ADMIN_PASSWORD") or secrets.token_urlsafe(8)
+        db.execute("INSERT INTO users(username,pw,nick,char,admin) VALUES('admin',?,'선생님',?,1)",
+                   (hash_pw(pw), CHARS[0]))
+        db.commit()
+        print(f"관리자 계정을 만들었어요. 아이디: admin / 비밀번호: {pw}")
+    sync_cards()
+    port = int(os.environ.get("PORT", 8000))
+    server = await asyncio.start_server(handle, "0.0.0.0", port)
+    print(f"서버 시작: http://localhost:{port}")
+    async with server:
+        await server.serve_forever()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
