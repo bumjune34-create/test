@@ -3,28 +3,28 @@
     "username": "1",
     "pw": "ddeda92a0193452303de8acc6c90550f:ee588e4cae6b71bf6ad36f3a966245db4abaadda3a98543e6624b6b06dd3c7db",
     "nick": "준범",
-    "char": "대장",
+    "char": "멍멍",
     "admin": true
   },
   {
     "username": "2",
     "pw": "4790551f78ffafdfa3c19dec5e7293d4:c3092c822d559235b5c3b6996c1b3a6f9b9a8d873f906d92dbd10abd5808c211",
     "nick": "수정",
-    "char": "에링",
+    "char": "나비",
     "admin": false
   },
   {
     "username": "3",
     "pw": "456e2110ad980d59a17511ae18c6201c:2817bb7ac456e72fb35ebd0cc9544d930d41e7ba2c1488fe84ff48614bdb43b3",
     "nick": "유민",
-    "char": "마티",
+    "char": "삐리",
     "admin": false
   },
   {
     "username": "4",
     "pw": "65aac60c883be8e493622ef815bd472d:afc54ccfeecd603047df303130d99540a0a9a48d04da1c357b4a7099bfadfe09",
     "nick": "손님",
-    "char": "탁호",
+    "char": "구름이",
     "admin": false
   }
 ]

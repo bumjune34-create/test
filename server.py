@@ -13,7 +13,7 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
-CHARS = ["시베리아", "피터", "탁호", "에뜨와르", "에링", "애플", "대장", "글루민", "리사", "메이첼", "릴리", "산드라", "마티", "문리나", "패치", "부케"]
+CHARS = ["멍멍", "나비", "삐리", "구름이", "곰돌", "토순", "개굴", "여우", "판다", "꿀꿀", "삐약", "뚝뚝", "둥둥", "버섯돌이", "콕콕", "우주"]
 DEFAULT = {"미술": ["표현영역 3~4학년군 가치태도", "감상영역 5~6학년군 지식이해"], "체육": [], "음악": []}
 MAX_PLAYERS = 4
 
@@ -214,7 +214,7 @@ async def broadcast(room):
 
 async def join(m, w, user):
     code = (str(m.get("room", "")).strip() or "main")[:12]
-    char = m.get("char") if m.get("char") in CHARS else user["char"]
+    char = m.get("char") if m.get("char") in CHARS else (user["char"] if user["char"] in CHARS else CHARS[0])
     room, err = rooms.get(code), None
     if room and room.phase != "lobby":
         err = "이미 시험이 시작된 방이에요."
