@@ -158,6 +158,8 @@ def view(room, me):
                 "AND f.question=a.question) FROM answers a WHERE a.sid=? AND a.user_id=? AND a.subject=? "
                 "AND a.question=? ORDER BY a.rowid DESC LIMIT 1", (room.sid, me.uid, q["subject"], q["text"])).fetchone()
             d["my"] = {"id": r[0], "fav": bool(r[1])} if r else None
+            c = db.execute("SELECT answer FROM cards WHERE subject=? AND text=? LIMIT 1", (q["subject"], q["text"])).fetchone()
+            d["correct"] = (c[0] if c else "") or ""
     if room.phase == "end":  # 내 채점표: 이번 시험에서 내가 쓴 답 + 현재 즐겨찾기 여부
         d["review"] = [{"id": i, "subject": sb, "question": q, "answer": an, "fav": bool(fv), "correct": co or ""} for i, sb, q, an, fv, co in db.execute(
             "SELECT a.rowid,a.subject,a.question,a.answer,(SELECT 1 FROM favorites f WHERE f.user_id=a.user_id "

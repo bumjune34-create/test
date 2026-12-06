@@ -71,6 +71,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:4px soli
 .chip.done{background:#d7f3d7}
 .chip .ok{display:flex;align-items:center;gap:4px;color:#1d6b2e}
 .answers{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.correct{margin:14px 4px 0;padding:14px 16px;background:#e3f7d4;box-shadow:var(--bd);font-size:20px;line-height:1.5;white-space:pre-wrap}
+.correct .tag{display:inline-block;margin-right:10px;padding:2px 10px;background:#2e8b3d;color:#fff;font-size:15px}
 .acard{margin:4px;padding:14px 16px 18px;min-height:150px;box-shadow:var(--bd),inset -4px -4px 0 rgba(0,0,0,.08)}
 .acard .top{display:flex;align-items:center;gap:10px;margin-bottom:10px}
 .acard .tt{font-size:15px;color:var(--accent)}
@@ -246,6 +248,7 @@ function render(){
   const head=`${HD("카드 시험",`<span style="font-size:24px">${S.qi+1} <span style="opacity:.6">/</span> ${S.total}</span>`)}<div class="bar" role="img" aria-label="${S.qi+1} / ${S.total}"><i style="width:${Math.round((S.qi+1)/S.total*100)}%"></i></div>
     <div class="say"><div class="pic">${av("삐리",92)}</div><div class="bubble"><span class="tag">${esc(S.question.subject)}</span><div class="q">${esc(S.question.text)}</div></div></div>`;
   a.innerHTML=W(rev?"REVEAL":"EXAM",head+(rev?`<div class="answers">${S.players.map((p,i)=>`<div class="acard" style="background:${COL[i]}"><div class="top">${av(p.char,52)}<div><div class="tt">${esc(tt(p.char))}</div><div class="nm">${esc(p.nick)}</div></div></div><div class="txt">${esc(rev[p.id]||"(입력 없음)")}</div></div>`).join("")}</div>
+    <div class="correct"><span class="tag">정답</span>${esc(S.correct||"(정답이 입력되지 않았어요)")}</div>
     <div class="row" style="margin-top:18px">${S.my?`<label class="chkrow"><input type="checkbox" class="wrong" id="wr" ${S.my.fav?"checked":""}>이 문제 틀렸어요 <span style="font-size:16px;font-weight:500">(내 오답 목록에 저장)</span></label>`:"<span></span>"}
     ${isHost?`<button class="btn" id="next">${last?"시험 끝내기":"다음 문제"}</button>`:`<span class="wait">방장이 다음 문제로 넘길 때까지 기다려 주세요.</span>`}</div>`
   :`<label for="ans" style="margin-top:0">내 답안</label><textarea id="ans" ${me.done?"disabled":""}>${esc(draft)}</textarea>
