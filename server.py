@@ -122,13 +122,24 @@ def load_users():
 class Player:
     def __init__(self, pid, nick, char, writer, uid):
         self.id, self.nick, self.char, self.w, self.uid = pid, nick, char, writer, uid
-        self.done, self.text = False, ""
+        self.done, self.text, self.draft, self.last_msg = False, "", "", 0.0
 
 
 class Room:
     def __init__(self, code):
         self.code, self.players, self.host = code, {}, None
         self.phase, self.deck, self.qi, self.logged, self.sid = "lobby", [], 0, False, ""
+        self.timer_on, self.timer_secs, self.deadline, self.task = False, 60, 0.0, None
+        self.chat = []
+
+    def arm(self):
+        """문제가 시작될 때마다 타이머를 새로 건다. 끄면 취소만 한다."""
+        if self.task:
+            self.task.cancel()
+            self.task = None
+        if self.phase == "exam" and self.timer_on:
+            self.deadline = time.time() + self.timer_secs
+            self.task = asyncio.create_task(expire(self, self.qi, self.sid))
 
     def revealed(self):
         return self.phase == "exam" and bool(self.players) and all(p.done for p in self.players.values())
@@ -136,10 +147,32 @@ class Room:
     def reset_answers(self):
         self.logged = False
         for p in self.players.values():
-            p.done, p.text = False, ""
+            p.done, p.text, p.draft = False, "", ""
 
 
 rooms = {}
+
+
+async def expire(room, qi, sid):
+    """시간이 다 되면 아직 입력완료를 안 누른 사람도, 쓰던 내용 그대로 제출 처리하고 정답을 공개한다."""
+    try:
+        await asyncio.sleep(room.timer_secs)
+    except asyncio.CancelledError:
+        return
+    if room.phase == "exam" and room.qi == qi and room.sid == sid and not room.revealed():
+        for p in room.players.values():
+            if not p.done:
+                p.done, p.text = True, p.draft
+        await broadcast(room)
+
+
+async def send_all(room, obj):
+    txt = json.dumps(obj, ensure_ascii=False)
+    for p in list(room.players.values()):
+        try:
+            await ws_send(p.w, txt)
+        except Exception:
+            pass
 
 
 def view(room, me):
@@ -148,7 +181,10 @@ def view(room, me):
     d = {"t": "state", "me": me.id, "code": room.code, "phase": room.phase, "host": room.host,
          "players": [{"id": p.id, "nick": p.nick, "char": p.char, "done": p.done} for p in room.players.values()],
          "subjects": [s for s, c in cards.items() if c], "counts": {s: len(c) for s, c in cards.items() if c}}
+    d["timer"] = {"on": room.timer_on, "secs": room.timer_secs}
     if room.phase == "exam":
+        if room.timer_on and not room.revealed():
+            d["left"] = max(0.0, room.deadline - time.time())
         d.update(qi=room.qi, total=len(room.deck), question=room.deck[room.qi])
         if room.revealed():
             d["answers"] = {p.id: p.text for p in room.players.values()}
@@ -237,11 +273,41 @@ async def join(m, w, user):
     if room.host is None:
         room.host = p.id
     await broadcast(room)
+    await ws_send(w, json.dumps({"t": "chathist", "list": room.chat}, ensure_ascii=False))
     return p, room
+
+
+REACTS = 5
 
 
 async def act(room, p, t, m):
     host = room.host == p.id
+    if t == "draft":  # 쓰는 중인 내용 (타이머가 끝났을 때 그대로 제출하기 위해)
+        p.draft = str(m.get("text", ""))[:500]
+        return
+    if t == "chat":
+        text = str(m.get("text", "")).strip()[:200]
+        now = time.time()
+        if text and now - p.last_msg > 0.4:
+            p.last_msg = now
+            msg = {"t": "chat", "nick": p.nick, "char": p.char, "text": text, "ts": now}
+            room.chat = (room.chat + [msg])[-60:]
+            await send_all(room, msg)
+        return
+    if t == "react":
+        k, now = m.get("k"), time.time()
+        if isinstance(k, int) and 0 <= k < REACTS and now - p.last_msg > 0.25:
+            p.last_msg = now
+            await send_all(room, {"t": "react", "nick": p.nick, "k": k})
+        return
+    if t == "timer" and host and room.phase == "lobby":
+        room.timer_on = bool(m.get("on"))
+        try:
+            room.timer_secs = max(5, min(600, int(m.get("secs", 60))))
+        except (TypeError, ValueError):
+            pass
+        await broadcast(room)
+        return
     if t == "start" and host and room.phase == "lobby":
         cards = load_cards()
         names = [x for x in m["subjects"] if x in cards] if isinstance(m.get("subjects"), list) else list(cards)
@@ -256,8 +322,14 @@ async def act(room, p, t, m):
             await ws_send(p.w, err_msg("틀린 문제로 체크된 문제가 없어요." if m.get("fav") else "문제가 없어요."))
             return
         random.shuffle(deck)
+        room.timer_on = bool(m.get("timer_on"))
+        try:
+            room.timer_secs = max(5, min(600, int(m.get("timer_secs", room.timer_secs))))
+        except (TypeError, ValueError):
+            pass
         room.deck, room.qi, room.phase, room.sid = deck, 0, "exam", str(time.time())
         room.reset_answers()
+        room.arm()
     elif t == "done" and room.phase == "exam" and not room.revealed():
         p.done = bool(m.get("on"))
         p.text = str(m.get("text", ""))[:500] if p.done else ""
@@ -266,6 +338,7 @@ async def act(room, p, t, m):
         room.reset_answers()
         if room.qi >= len(room.deck):
             room.phase = "end"
+        room.arm()
     elif t == "mark" and (room.phase == "end" or room.revealed()):
         row = db.execute("SELECT subject,question FROM answers WHERE rowid=? AND user_id=? AND sid=?",
                          (m.get("id"), p.uid, room.sid)).fetchone()
@@ -280,6 +353,7 @@ async def act(room, p, t, m):
         return
     elif t == "back" and host and room.phase == "end":
         room.phase = "lobby"
+        room.arm()
     else:
         return
     await broadcast(room)
@@ -288,6 +362,8 @@ async def act(room, p, t, m):
 async def leave(room, p):
     room.players.pop(p.id, None)
     if not room.players:
+        if room.task:
+            room.task.cancel()
         rooms.pop(room.code, None)
         return
     if room.host == p.id:

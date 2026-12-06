@@ -99,6 +99,39 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:4px soli
 .login{margin-top:6vh}
 @media (max-width:760px){.seats{grid-template-columns:repeat(2,1fr)}.win{padding:24px 18px 30px}.say .pic{width:64px}.say .pic svg{width:60px;height:60px}.hd .t,.who{font-size:24px}}
 @media (prefers-reduced-motion:reduce){.btn,.tile{transition:none}}
+
+body{padding-bottom:96px}
+.timer{display:flex;align-items:center;gap:12px;margin:-8px 4px 18px}
+.timer .tb{flex:1;height:16px;background:#fff;box-shadow:var(--bd3)}
+.timer .tb i{display:block;height:100%;width:100%;background:#62b562}
+.timer.low .tb i{background:#e0564a}
+.timer b{min-width:92px;text-align:right;font-size:22px}
+.timer.low b{color:#c9433a}
+.tset{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin:14px 0 4px;font-size:20px}
+.tset input[type=number]{width:96px;height:46px;margin:4px;border:0;background:#fff;color:var(--ink);font:700 20px "Noto Sans KR",sans-serif;padding:0 10px;text-align:center;box-shadow:var(--bd),inset 4px 4px 0 #e8e0cc}
+#dock{position:fixed;left:0;right:0;bottom:0;z-index:30;display:none;pointer-events:none}
+#dock>*{pointer-events:auto}
+#reacts{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:flex;gap:6px;background:var(--cream);padding:6px 8px;box-shadow:var(--bd)}
+#reacts button{border:0;background:#fff;box-shadow:var(--bd3);cursor:pointer;padding:6px 10px;font:700 14px "Noto Sans KR",sans-serif;color:var(--ink);display:flex;flex-direction:column;align-items:center;line-height:1.2}
+#reacts button span{font-size:24px;line-height:1.1}
+#reacts button:active{transform:translateY(2px)}
+#chatbtn{position:absolute;right:12px;bottom:12px;height:52px;padding:0 18px;border:0;background:#ffc93c;color:var(--ink);font:700 18px "Noto Sans KR",sans-serif;cursor:pointer;box-shadow:var(--bd),inset 0 -5px 0 #e09a1f,inset 0 5px 0 #ffe27a}
+#chatbtn em{font-style:normal;margin-left:8px;background:#e0564a;color:#fff;padding:2px 8px;font-size:15px}
+#chatbox{position:absolute;right:12px;bottom:74px;width:min(340px,92vw);background:var(--cream);padding:12px;box-shadow:var(--bd),14px 14px 0 rgba(59,42,32,.25);display:none}
+#chatlog{height:230px;overflow-y:auto;background:#fff;box-shadow:var(--bd3);padding:8px 10px;font-weight:500;font-size:16px;line-height:1.45}
+#chatlog div{display:flex;gap:6px;align-items:flex-start;margin:4px 0;overflow-wrap:anywhere}
+#chatlog b{flex:none}
+#chatlog .none{color:#8a7a60;display:block}
+#chatrow{display:flex;gap:6px;margin-top:8px}
+#chatrow input{margin:0;flex:1;height:44px!important;font-size:17px;padding:6px 10px}
+#chatrow button{height:44px;border:0;padding:0 14px;background:#ffc93c;font:700 16px "Noto Sans KR",sans-serif;color:var(--ink);cursor:pointer;box-shadow:var(--bd3)}
+#fx{position:fixed;inset:0;z-index:40;pointer-events:none;overflow:hidden}
+.fl{position:absolute;bottom:90px;display:flex;flex-direction:column;align-items:center;animation:flt 2.4s ease-out forwards}
+.fl span{font-size:46px;line-height:1}
+.fl small{font:700 15px "Noto Sans KR",sans-serif;background:var(--cream);padding:1px 8px;box-shadow:var(--bd3);margin-top:2px}
+@keyframes flt{0%{transform:translateY(0) scale(.6);opacity:0}12%{opacity:1;transform:translateY(-30px) scale(1.15)}100%{transform:translateY(-300px) scale(1);opacity:0}}
+@media (prefers-reduced-motion:reduce){.fl{animation:none;opacity:1;bottom:140px}}
+@media (max-width:520px){#reacts{gap:3px;padding:4px}#reacts button{padding:4px 5px;font-size:11px}#reacts button span{font-size:20px}#chatbtn{bottom:74px;height:44px;font-size:16px}#chatbox{bottom:126px}}
 </style>
 </head>
 <body>
@@ -118,6 +151,10 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:4px soli
 
 </div>
 <div id="app"></div>
+<div id="fx" aria-hidden="true"></div>
+<div id="dock"><div id="reacts" role="group" aria-label="이모지 반응"></div><button id="chatbtn" type="button">채팅<em id="unread" hidden>0</em></button>
+<div id="chatbox"><div id="chatlog" aria-live="polite"></div><div id="chatrow"><input id="chatin" maxlength="200" placeholder="메시지 입력" autocomplete="off"><button id="chatsend" type="button">보내기</button></div></div></div>
+
 <script>
 const SP={"나비": ["<path stroke=\"#f4a259\" d=\"M1 .5h2M9 .5h2M1 1.5h10M1 2.5h10M0 3.5h12M0 4.5h12M0 5.5h12M1 6.5h10M3 7.5h6M3 8.5h6M3 9.5h6\"/><path stroke=\"#d9822b\" d=\"M4 2.5h1M7 2.5h1M5 1.5h2\"/><path stroke=\"#fff1d6\" d=\"M4 5.5h4M4 6.5h4M4 8.5h4M4 9.5h4\"/><path stroke=\"#c97a2a\" d=\"M2 10.5h3M7 10.5h3\"/><path stroke=\"#3b2a20\" d=\"M3.5 3v2M8.5 3v2\"/><path stroke=\"#f08fa0\" d=\"M5 5.5h2\"/>", "경남수석"], "곰돌": ["<path stroke=\"#a9714b\" d=\"M0 .5h3M9 .5h3M0 1.5h3M9 1.5h3M1 2.5h10M0 3.5h12M0 4.5h12M0 5.5h12M1 6.5h10M3 7.5h6M3 8.5h6M3 9.5h6\"/><path stroke=\"#f1d3a8\" d=\"M1 .5h1M10 .5h1M4 5.5h4M4 6.5h4M4 8.5h4M4 9.5h4\"/><path stroke=\"#e0564a\" d=\"M2 7.5h8\"/><path stroke=\"#7d4e30\" d=\"M2 10.5h3M7 10.5h3\"/><path stroke=\"#3b2a20\" d=\"M3.5 3v2M8.5 3v2M5 5.5h2\"/>", "새벽기상"], "토순": ["<path stroke=\"#fbf6ee\" d=\"M2 .5h2M8 .5h2M2 1.5h2M8 1.5h2M1 2.5h10M0 3.5h12M0 4.5h12M0 5.5h12M1 6.5h10M3 7.5h6M3 8.5h6M3 9.5h6\"/><path stroke=\"#ffc4cc\" d=\"M2.5 0v2M8.5 0v2M1 5.5h2M9 5.5h2\"/><path stroke=\"#e6dccb\" d=\"M3 9.5h6M2 10.5h3M7 10.5h3\"/><path stroke=\"#3b2a20\" d=\"M3.5 3v2M8.5 3v2\"/><path stroke=\"#f08fa0\" d=\"M5 5.5h2\"/>", "기출 3회독"], "개굴": ["<path stroke=\"#6cc04a\" d=\"M0 2.5h12M0 3.5h12M0 4.5h12M0 5.5h12M1 6.5h10M3 7.5h6M3 8.5h6M3 9.5h6\"/><path stroke=\"#fff\" d=\"M1 .5h3M8 .5h3M1 1.5h3M8 1.5h3\"/><path stroke=\"#3b2a20\" d=\"M2 1.5h1M9 1.5h1\"/><path stroke=\"#3f8f2f\" d=\"M3 5.5h6M2 10.5h3M7 10.5h3\"/><path stroke=\"#ff8fa8\" d=\"M1 4.5h2M9 4.5h2\"/><path stroke=\"#d7f2a8\" d=\"M4 8.5h4M4 9.5h4\"/>", "합격개굴"], "여우": ["<path stroke=\"#f08a3c\" d=\"M1 .5h2M9 .5h2M1 1.5h10M1 2.5h10M0 3.5h12M0 4.5h12M0 5.5h12M1 6.5h10M3 7.5h6M3 8.5h6M3 9.5h6\"/><path stroke=\"#fff3e0\" d=\"M0 5.5h4M8 5.5h4M1 6.5h10M5 8.5h2M4 9.5h4\"/><path stroke=\"#6b3a1f\" d=\"M1 .5h2M9 .5h2M2 10.5h3M7 10.5h3\"/><path stroke=\"#3b2a20\" d=\"M3.5 3v2M8.5 3v2M5 5.5h2\"/>", "눈치백단"], "판다": ["<path stroke=\"#fbf6ee\" d=\"M1 2.5h10M0 3.5h12M0 4.5h12M0 5.5h12M1 6.5h10M3 7.5h6M3 8.5h6M3 9.5h6\"/><path stroke=\"#2b2420\" d=\"M0 .5h3M9 .5h3M0 1.5h3M9 1.5h3M2 3.5h3M7 3.5h3M2 4.5h3M7 4.5h3M5 5.5h2M2 7.5h1M9 7.5h1M2 8.5h1M9 8.5h1M2 10.5h3M7 10.5h3\"/><path stroke=\"#fff\" d=\"M3 4.5h1M8 4.5h1\"/>", "다크서클"], "꿀꿀": ["<path stroke=\"#ffb3c1\" d=\"M1 .5h2M9 .5h2M1 1.5h2M9 1.5h2M1 2.5h10M0 3.5h12M0 4.5h12M0 5.5h12M1 6.5h10M3 7.5h6M3 8.5h6M3 9.5h6\"/><path stroke=\"#f48fa5\" d=\"M4 4.5h4M4 5.5h4M4 6.5h4M2 10.5h3M7 10.5h3\"/><path stroke=\"#3b2a20\" d=\"M2.5 3v2M9.5 3v2M5 5.5h1M7 5.5h1\"/>", "야식요정"], "삐약": ["<path stroke=\"#ffd84a\" d=\"M3 1.5h6M1 2.5h10M0 3.5h12M0 4.5h12M0 5.5h12M1 6.5h10M2 7.5h8M2 8.5h8M3 9.5h6\"/><path stroke=\"#f08a3c\" d=\"M5 5.5h2M5 6.5h2M3 10.5h2M7 10.5h2\"/><path stroke=\"#3b2a20\" d=\"M3.5 3v2M8.5 3v2\"/><path stroke=\"#ffb3a0\" d=\"M1 5.5h2M9 5.5h2\"/><path stroke=\"#e8b92a\" d=\"M0 7.5h2M10 7.5h2\"/>", "신규발령"], "멍멍": ["<path stroke=\"#8a5a33\" d=\"M0 1.5h2M0 2.5h2M0 3.5h2M0 4.5h2M10 1.5h2M10 2.5h2M10 3.5h2M10 4.5h2M2 10.5h3M7 10.5h3\"/><path stroke=\"#d8a86a\" d=\"M2 1.5h8M2 2.5h8M2 3.5h8M2 4.5h8M2 5.5h8M3 6.5h6M3 8.5h6M3 9.5h6M9 8.5h2M10 7.5h1\"/><path stroke=\"#fff1d6\" d=\"M4 4.5h4M4 5.5h4M5 6.5h2\"/><path stroke=\"#3b2a20\" d=\"M3.5 2v2M8.5 2v2M5 4.5h2\"/><path stroke=\"#f08fa0\" d=\"M5 6.5h2\"/><path stroke=\"#e0564a\" d=\"M3 7.5h6\"/>", "울산수석"], "뚝뚝": ["<path stroke=\"#3a4a63\" d=\"M3 .5h6M2 1.5h8M1 2.5h10M1 3.5h10M1 4.5h10M1 5.5h10M1 6.5h10M1 7.5h10M1 8.5h10M2 9.5h8M0 6.5h1M11 6.5h1M0 7.5h1M11 7.5h1\"/><path stroke=\"#fff\" d=\"M2 2.5h3M7 2.5h3M2 3.5h8M3 4.5h6M3 6.5h6M3 7.5h6M4 8.5h4M4 9.5h4\"/><path stroke=\"#3b2a20\" d=\"M3.5 2v2M8.5 2v2\"/><path stroke=\"#f5a623\" d=\"M5 3.5h2M5 4.5h2M2 10.5h3M7 10.5h3\"/><path stroke=\"#ffb3c1\" d=\"M2 4.5h1M9 4.5h1\"/>", "커트라인"], "둥둥": ["<path stroke=\"#f4f7ff\" d=\"M3 .5h6M2 1.5h8M1 2.5h10M1 3.5h10M1 4.5h10M1 5.5h10M1 6.5h10M1 7.5h10M1 8.5h10M1 9.5h10M1 10.5h2M5 10.5h2M9 10.5h2\"/><path stroke=\"#cfd8f5\" d=\"M1 8.5h1M10 8.5h1M1 9.5h10\"/><path stroke=\"#3b2a20\" d=\"M3.5 3v2M8.5 3v2M5 6.5h2\"/><path stroke=\"#ffb3c1\" d=\"M2 5.5h2M8 5.5h2\"/>", "면접긴장"], "버섯돌이": ["<path stroke=\"#5b7fe0\" d=\"M3 .5h6M1 1.5h10M0 2.5h12M0 3.5h12M0 4.5h12\"/><path stroke=\"#ffe27a\" d=\"M3 1.5h2M7 2.5h2M1 3.5h2M9 3.5h2\"/><path stroke=\"#3d5fc4\" d=\"M0 4.5h12\"/><path stroke=\"#fff1d6\" d=\"M2 5.5h8M2 6.5h8M2 7.5h8M3 8.5h6M3 9.5h6\"/><path stroke=\"#3b2a20\" d=\"M3.5 5v2M8.5 5v2\"/><path stroke=\"#e0564a\" d=\"M5 7.5h2\"/><path stroke=\"#ffb3c1\" d=\"M2 7.5h1M9 7.5h1\"/><path stroke=\"#e9d3a8\" d=\"M2 10.5h3M7 10.5h3\"/>", "독서실붙박이"], "구름이": ["<path stroke=\"#bfe0f7\" d=\"M4 1.5h4M2 2.5h8M1 3.5h10M0 4.5h12M0 5.5h12M0 6.5h12M1 7.5h10M2 8.5h8\"/><path stroke=\"#fff\" d=\"M4 2.5h3M2 3.5h2\"/><path stroke=\"#9fcbea\" d=\"M1 7.5h10M2 8.5h8\"/><path stroke=\"#3b2a20\" d=\"M3 4.5h2M7 4.5h2M5 6.5h2\"/><path stroke=\"#ffb3c1\" d=\"M2 5.5h1M9 5.5h1\"/><path stroke=\"#6aa8e0\" d=\"M3 9.5h1M8 10.5h1M5 10.5h1\"/>", "무념무상"], "콕콕": ["<path stroke=\"#5fb85a\" d=\"M4 2.5h4M4 3.5h4M4 4.5h4M4 5.5h4M4 6.5h4M4 7.5h4M1 3.5h1M1 4.5h1M1 5.5h3M10 4.5h1M10 5.5h1M8 6.5h3\"/><path stroke=\"#3f8f3a\" d=\"M7 2.5h1M7 4.5h1M7 6.5h1\"/><path stroke=\"#ff8fa8\" d=\"M5 .5h2M4 1.5h4\"/><path stroke=\"#ffe27a\" d=\"M5 1.5h2\"/><path stroke=\"#3b2a20\" d=\"M4.5 4v2M6.5 4v2\"/><path stroke=\"#c9733d\" d=\"M2 8.5h8M3 9.5h6M3 10.5h6\"/><path stroke=\"#e0905a\" d=\"M2 8.5h8\"/>", "찍기의 신"], "우주": ["<path stroke=\"#b79cf0\" d=\"M2 2.5h8M1 3.5h10M0 4.5h12M0 5.5h12M0 6.5h12M1 7.5h10M2 8.5h8M4 9.5h4M3 10.5h2M7 10.5h2\"/><path stroke=\"#7a62c4\" d=\"M3.5 1v1M8.5 1v1\"/><path stroke=\"#ffe27a\" d=\"M3 .5h1M8 .5h1\"/><path stroke=\"#2b2420\" d=\"M2 4.5h3M7 4.5h3M2 5.5h3M7 5.5h3M5 7.5h2\"/><path stroke=\"#fff\" d=\"M3 4.5h1M8 4.5h1\"/>", "교육과정외계어"], "삐리": ["<path stroke=\"#9fb4c8\" d=\"M1 1.5h10M1 2.5h10M1 3.5h10M1 4.5h10M1 5.5h10M1 6.5h10M2 7.5h8M2 8.5h8M2 9.5h8\"/><path stroke=\"#2b3a4a\" d=\"M2 2.5h8M2 3.5h8M2 4.5h8M2 5.5h8\"/><path stroke=\"#6de8ff\" d=\"M3 3.5h2M7 3.5h2M4 5.5h4\"/><path stroke=\"#e0564a\" d=\"M5 .5h2\"/><path stroke=\"#7d8fa3\" d=\"M5.5 1v1M0 3.5h1M11 3.5h1M0 8.5h2M10 8.5h2M3 10.5h2M7 10.5h2\"/><path stroke=\"#ffc93c\" d=\"M5 8.5h2\"/>", "암기머신"]};
 const CH=["멍멍", "나비", "삐리", "구름이", "곰돌", "토순", "개굴", "여우", "판다", "꿀꿀", "삐약", "뚝뚝", "둥둥", "버섯돌이", "콕콕", "우주"], COL=["#bfe6fb","#ffd1d9","#fff0a8","#c9ecc3"];
@@ -139,11 +176,14 @@ function connect(first){
   ws.onopen=()=>send(first);
   ws.onmessage=e=>{const m=JSON.parse(e.data);
     if(m.t==="error"){err=m.msg;if(!U)sv("")}
-    else if(m.t==="authed"){U=m;char=CH.includes(m.char)?m.char:CH[0];S=null;err="";sv(m.token);if(m.admin)send({t:"admin_list"})}
+    else if(m.t==="authed"){U=m;char=CH.includes(m.char)?m.char:CH[0];S=null;chatLog=[];unread=0;err="";sv(m.token);if(m.admin)send({t:"admin_list"})}
+    else if(m.t==="chat"){chatLog.push(m);chatLog=chatLog.slice(-60);if(chatOpen)chatDraw();else{unread++;chatDraw()}return}
+    else if(m.t==="chathist"){chatLog=m.list;unread=0;chatDraw();return}
+    else if(m.t==="react"){floatReact(m);return}
     else if(m.t==="users"){users=m.list;err=""}
     else if(m.t==="history"){H=m;err=""}
     else if(m.t==="cards"){C=m.list;localMode=m.local;err=""}
-    else{S=m;err=""}
+    else{S=m;if(m.left!=null)S.leftAt=Date.now()+m.left*1000;err=""}
     render()};
   ws.onclose=()=>{if(U||S)err="연결이 끊어졌어요. 다시 로그인해 주세요.";U=S=null;render()};
 }
@@ -153,7 +193,7 @@ const adminHTML=()=>W("ADMIN",`${HD("계정 관리","")}<div class="ugrid">${use
   <div class="fields"><div><label for="nu" style="margin-top:0">아이디</label><input id="nu"></div><div><label for="np" style="margin-top:0">비밀번호</label><input id="np"></div><div><label for="nn" style="margin-top:0">닉네임</label><input id="nn" maxlength="12"></div><button class="btn" id="add">계정 추가</button></div>`);
 
 function render(){
-  const a=$("#app");
+  const a=$("#app");dockShow(!!(U&&S));
   if(!U){
     a.innerHTML=`<div class="login">${W("LOGIN",`<label for="un" style="margin-top:0">아이디</label><input id="un" autocomplete="username"><label for="pw">비밀번호</label><input id="pw" type="password" autocomplete="current-password">${errH()}<div style="margin-top:26px"><button class="btn full" id="go">입장하기</button></div>`,480)}</div>`;
     const go=()=>login({t:"login",username:val("un"),password:$("#pw").value});
@@ -223,14 +263,17 @@ function render(){
     ${isHost?`<div style="font-size:20px;margin-bottom:8px">시험 과목 <span style="font-size:17px;font-weight:500">(여러 개 골라 섞어서 칠 수 있어요)</span></div>
       <div class="chips" style="margin-bottom:12px">${S.subjects.map(x=>`<button class="tog ${sel.includes(x)?"sel":""}" data-s="${esc(x)}" aria-pressed="${sel.includes(x)}">${esc(x)} <small>${S.counts[x]}</small></button>`).join("")}<button class="btn nav" id="all">${sel.length===S.subjects.length?"전체 해제":"전체 선택"}</button></div>
       <div class="row"><div style="font-size:20px">선택한 문제 <span style="font-size:26px;color:#c9433a">${total}</span>개를 섞어서 풀어요</div><button class="btn" id="start" ${sel.length?"":"disabled"}>시험 시작</button></div>
+      <div class="tset"><label class="chkrow" style="margin:0"><input type="checkbox" id="ton" ${S.timer.on?"checked":""}>타이머 사용</label><span>문제당</span><input type="number" id="tsec" min="5" max="600" step="5" value="${S.timer.secs}" aria-label="제한 시간(초)"><span>초</span><span class="wait" style="font-size:16px">(시간이 끝나면 자동으로 정답 공개)</span></div>
       <label class="chkrow" style="margin-top:10px"><input type="checkbox" id="fav" ${favMode?"checked":""}>틀린 문제만 다시 풀기 <span style="font-weight:500">(방 사람들이 체크한 문제)</span></label>${errH()}`
-    :`<div class="say" style="margin:6px 0 0"><div class="pic">${av(hostP.char,92)}</div><div class="bubble"><span class="tag">${esc(hostP.nick)}</span><div style="font-size:21px">방장이 과목을 정하고 시험을 시작할 때까지 기다려 주세요!</div></div></div>`}`);
+    :`<div class="tset" style="margin:0 0 10px">⏱ ${S.timer.on?`문제당 <b>${S.timer.secs}</b>초 타이머`:"타이머 없음"}</div><div class="say" style="margin:6px 0 0"><div class="pic">${av(hostP.char,92)}</div><div class="bubble"><span class="tag">${esc(hostP.nick)}</span><div style="font-size:21px">방장이 과목을 정하고 시험을 시작할 때까지 기다려 주세요!</div></div></div>`}`);
     $("#lv").onclick=()=>send({t:"leave"});
     if(isHost){
       a.querySelectorAll("[data-s]").forEach(b=>b.onclick=()=>{const x=b.dataset.s;subjSel=sel.includes(x)?sel.filter(y=>y!==x):[...sel,x];render()});
       $("#all").onclick=()=>{subjSel=sel.length===S.subjects.length?[]:[...S.subjects];render()};
       $("#fav").onchange=e=>favMode=e.target.checked;
-      $("#start").onclick=()=>send({t:"start",subjects:sel,fav:favMode});
+      const tcfg=()=>({on:$("#ton").checked,secs:Math.max(5,Math.min(600,parseInt($("#tsec").value)||60))});
+      $("#ton").onchange=$("#tsec").onchange=()=>{const c=tcfg();send({t:"timer",on:c.on,secs:c.secs})};
+      $("#start").onclick=()=>{const c=tcfg();send({t:"start",subjects:sel,fav:favMode,timer_on:c.on,timer_secs:c.secs})};
     }
     return;
   }
@@ -245,7 +288,7 @@ function render(){
   if(S.qi!==lastQ){draft="";lastQ=S.qi}
   const rev=S.answers, last=S.qi===S.total-1;
   const chips=S.players.map(p=>`<span class="chip ${p.done?"done":""}">${av(p.char,34)} ${esc(p.nick)} ${p.done?`<span class="ok">${CHK("#1d6b2e",16)}완료</span>`:"입력 중"}</span>`).join("");
-  const head=`${HD("카드 시험",`<span style="font-size:24px">${S.qi+1} <span style="opacity:.6">/</span> ${S.total}</span>`)}<div class="bar" role="img" aria-label="${S.qi+1} / ${S.total}"><i style="width:${Math.round((S.qi+1)/S.total*100)}%"></i></div>
+  const head=`${HD("카드 시험",`<span style="font-size:24px">${S.qi+1} <span style="opacity:.6">/</span> ${S.total}</span>`)}<div class="bar" role="img" aria-label="${S.qi+1} / ${S.total}"><i style="width:${Math.round((S.qi+1)/S.total*100)}%"></i></div>${S.timer.on&&!rev&&S.leftAt!=null?`<div class="timer" id="tm"><span>⏱</span><div class="tb"><i id="tfill"></i></div><b id="tnum"></b></div>`:""}
     <div class="say"><div class="pic">${av("삐리",92)}</div><div class="bubble"><span class="tag">${esc(S.question.subject)}</span><div class="q">${esc(S.question.text)}</div></div></div>`;
   a.innerHTML=W(rev?"REVEAL":"EXAM",head+(rev?`<div class="answers">${S.players.map((p,i)=>`<div class="acard" style="background:${COL[i]}"><div class="top">${av(p.char,52)}<div><div class="tt">${esc(tt(p.char))}</div><div class="nm">${esc(p.nick)}</div></div></div><div class="txt">${esc(rev[p.id]||"(입력 없음)")}</div></div>`).join("")}</div>
     <div class="correct"><span class="tag">정답</span>${esc(S.correct||"(정답이 입력되지 않았어요)")}</div>
@@ -254,10 +297,26 @@ function render(){
   :`<label for="ans" style="margin-top:0">내 답안</label><textarea id="ans" ${me.done?"disabled":""}>${esc(draft)}</textarea>
     <div class="row" style="margin-top:14px;justify-content:flex-start"><button class="btn ${me.done?"on":""}" id="done">${me.done?"입력완료 취소":"입력완료"}</button><span class="chips">${chips}</span></div>`));
   if(rev){if(S.my)$("#wr").onchange=e=>send({t:"mark",id:S.my.id,wrong:e.target.checked});isHost&&($("#next").onclick=()=>send({t:"next"}));return}
-  const ta=$("#ans");ta.oninput=()=>draft=ta.value;
-  if(!me.done){ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length)}
+  const ta=$("#ans");ta.oninput=()=>{draft=ta.value;if(S.timer.on){clearTimeout(draftT);draftT=setTimeout(()=>send({t:"draft",text:draft}),250)}};tick();
+  if(!me.done&&!document.activeElement.closest("#dock")){ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length)}
   $("#done").onclick=()=>{draft=ta.value;send({t:"done",on:!me.done,text:draft})};
 }
+
+const RX=[["👍","좋아요"],["😂","웃겨요"],["🤪","바보같아요"],["🐌","느려요"],["😭","아까워요"]];
+let chatLog=[],unread=0,chatOpen=false,tickId=null,draftT=null;
+function chatLine(m){return `<div>${av(m.char,22)}<span><b>${esc(m.nick)}</b> ${esc(m.text)}</span></div>`}
+function chatDraw(){const l=$("#chatlog");l.innerHTML=chatLog.length?chatLog.map(chatLine).join(""):'<span class="none">아직 메시지가 없어요.</span>';l.scrollTop=l.scrollHeight;const u=$("#unread");u.hidden=!unread;u.textContent=unread}
+function dockInit(){
+  $("#reacts").innerHTML=RX.map((r,i)=>`<button type="button" data-k="${i}" aria-label="${r[1]}"><span>${r[0]}</span>${r[1]}</button>`).join("");
+  $("#reacts").onclick=e=>{const b=e.target.closest("button");if(b)send({t:"react",k:+b.dataset.k})};
+  $("#chatbtn").onclick=()=>{chatOpen=!chatOpen;$("#chatbox").style.display=chatOpen?"block":"none";if(chatOpen){unread=0;chatDraw();$("#chatin").focus()}};
+  const sendChat=()=>{const i=$("#chatin"),v=i.value.trim();if(v){send({t:"chat",text:v});i.value=""}i.focus()};
+  $("#chatsend").onclick=sendChat;$("#chatin").onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing)sendChat()};
+}
+function dockShow(on){const d=$("#dock");d.style.display=on?"block":"none";if(!on){chatOpen=false;$("#chatbox").style.display="none"}}
+function floatReact(m){const r=RX[m.k];if(!r)return;const f=document.createElement("div");f.className="fl";f.style.left=(8+Math.random()*80)+"%";f.innerHTML=`<span>${r[0]}</span><small>${esc(m.nick)}</small>`;$("#fx").appendChild(f);setTimeout(()=>f.remove(),2500)}
+function tick(){const el=$("#tnum");if(!el||!S||S.leftAt==null)return;const left=Math.max(0,(S.leftAt-Date.now())/1000);el.textContent=Math.ceil(left)+"초";$("#tfill").style.width=Math.min(100,left/S.timer.secs*100)+"%";$("#tm").classList.toggle("low",left<=10)}
+dockInit();setInterval(tick,200);
 const t0=ld();if(t0)connect({t:"resume",token:t0});render();
 </script>
 </body>
