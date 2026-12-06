@@ -13,7 +13,7 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
-CHARS = ["🐥", "🐱", "🐶", "🐰", "🦊", "🐼", "🐸", "🐧"]
+CHARS = ["시베리아", "피터", "탁호", "에뜨와르", "에링", "애플", "대장", "글루민", "리사", "메이첼", "릴리", "산드라", "마티", "문리나", "패치", "부케"]
 DEFAULT = {"미술": ["표현영역 3~4학년군 가치태도", "감상영역 5~6학년군 지식이해"], "체육": [], "음악": []}
 MAX_PLAYERS = 4
 
@@ -112,8 +112,8 @@ def load_users():
     for u in json.loads(f.read_text("utf-8")):
         vals = (u["pw"], u["nick"], u["char"], int(bool(u.get("admin"))))
         row = db.execute("SELECT id FROM users WHERE username=?", (u["username"].lower(),)).fetchone()
-        if row:
-            db.execute("UPDATE users SET pw=?,nick=?,char=?,admin=? WHERE id=?", vals + (row[0],))
+        if row:  # 캐릭터는 로그인 때 사용자가 고른 값을 덮어쓰지 않는다
+            db.execute("UPDATE users SET pw=?,nick=?,admin=? WHERE id=?", (vals[0], vals[1], vals[3], row[0]))
         else:
             db.execute("INSERT INTO users(pw,nick,char,admin,username) VALUES(?,?,?,?,?)", vals + (u["username"].lower(),))
     db.commit()
