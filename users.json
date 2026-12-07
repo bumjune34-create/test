@@ -1,21 +1,21 @@
 [
   {
-    "username": "1",
-    "pw": "ddeda92a0193452303de8acc6c90550f:ee588e4cae6b71bf6ad36f3a966245db4abaadda3a98543e6624b6b06dd3c7db",
+    "username": "20241025",
+    "pw": "65832897552a0a756dee27237ebb4007:b0608c55e6f698fe96274befb58d1bc1b005037674c0ad4d6254d306df8dc726",
     "nick": "준범",
     "char": "멍멍",
     "admin": true
   },
   {
-    "username": "2",
-    "pw": "4790551f78ffafdfa3c19dec5e7293d4:c3092c822d559235b5c3b6996c1b3a6f9b9a8d873f906d92dbd10abd5808c211",
+    "username": "20241263",
+    "pw": "8b45e6195f1d13eb23ec658b7244a012:49a90357f5bea18cb5e82c6d8a918b1b3d89fe9ca7f556671574beb6375986cd",
     "nick": "수정",
     "char": "나비",
     "admin": false
   },
   {
-    "username": "3",
-    "pw": "456e2110ad980d59a17511ae18c6201c:2817bb7ac456e72fb35ebd0cc9544d930d41e7ba2c1488fe84ff48614bdb43b3",
+    "username": "20241269",
+    "pw": "07598b6854ebc930c1e23b7d775190da:a32e290e5c3f418a075583e9aeb410dc9cd2ad919b2720d242824f170325af0b",
     "nick": "유민",
     "char": "삐리",
     "admin": false

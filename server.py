@@ -13,7 +13,7 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
-CHARS = ["멍멍", "나비", "삐리", "구름이", "곰돌", "토순", "개굴", "여우", "판다", "꿀꿀", "삐약", "뚝뚝", "둥둥", "버섯돌이", "콕콕", "우주"]
+CHARS = ["멍멍", "나비", "삐리", "구름이", "곰돌", "토순", "개굴", "여우", "판다", "꿀꿀", "삐약", "뚝뚝", "둥둥", "버섯돌이", "콕콕", "우주", "미어캣"]
 DEFAULT = {"미술": ["표현영역 3~4학년군 가치태도", "감상영역 5~6학년군 지식이해"], "체육": [], "음악": []}
 MAX_PLAYERS = 4
 
@@ -105,11 +105,28 @@ def save_cards_file():
         pass
 
 
+def save_users_file():
+    """관리자 화면에서 계정을 바꾸면 users.json에도 바로 저장 (내 컴퓨터에서 하면 이 파일을 GitHub에 올리면 돼요)."""
+    try:
+        out = [{"username": un, "pw": pw, "nick": nick, "char": ch, "admin": bool(ad)}
+               for un, pw, nick, ch, ad in db.execute("SELECT username,pw,nick,char,admin FROM users ORDER BY id")]
+        (HERE / "users.json").write_text(json.dumps(out, ensure_ascii=False, indent=2), "utf-8")
+    except OSError:
+        pass
+
+
 def load_users():
     f = HERE / "users.json"
     if not f.exists():
         return
-    for u in json.loads(f.read_text("utf-8")):
+    lst = json.loads(f.read_text("utf-8"))
+    if lst:  # users.json 이 기준: 파일에 없는 계정은 지운다
+        names = [u["username"].lower() for u in lst]
+        gone = [r[0] for r in db.execute("SELECT id FROM users WHERE username NOT IN (%s)" % ",".join("?" * len(names)), names)]
+        for i in gone:
+            db.execute("DELETE FROM sessions WHERE uid=?", (i,))
+            db.execute("DELETE FROM users WHERE id=?", (i,))
+    for u in lst:
         vals = (u["pw"], u["nick"], u["char"], int(bool(u.get("admin"))))
         row = db.execute("SELECT id FROM users WHERE username=?", (u["username"].lower(),)).fetchone()
         if row:  # 캐릭터는 로그인 때 사용자가 고른 값을 덮어쓰지 않는다
@@ -409,15 +426,20 @@ async def admin(m, w, user):
             msg = "닉네임을 입력하세요."
         else:
             try:
-                db.execute("INSERT INTO users(username,pw,nick,char) VALUES(?,?,?,?)",
-                           (un, await asyncio.to_thread(hash_pw, pw), nick, CHARS[0]))
+                h = await asyncio.to_thread(hash_pw, pw)
+                if db.execute("SELECT 1 FROM users WHERE username=?", (un,)).fetchone():  # 이미 있으면 비밀번호/닉네임 변경
+                    db.execute("UPDATE users SET pw=?,nick=? WHERE username=?", (h, nick, un))
+                else:
+                    db.execute("INSERT INTO users(username,pw,nick,char) VALUES(?,?,?,?)", (un, h, nick, CHARS[0]))
                 db.commit()
+                save_users_file()
             except sqlite3.IntegrityError:
                 msg = "이미 있는 아이디 또는 닉네임이에요."
     elif t == "admin_del" and m.get("id") != user["id"]:
         db.execute("DELETE FROM users WHERE id=?", (m.get("id"),))
         db.execute("DELETE FROM sessions WHERE uid=?", (m.get("id"),))
         db.commit()
+        save_users_file()
     if msg:
         await ws_send(w, err_msg(msg))
     rows = db.execute("SELECT id,username,nick,admin FROM users ORDER BY id").fetchall()
