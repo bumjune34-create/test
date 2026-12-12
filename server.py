@@ -35,6 +35,8 @@ for col in ("sid TEXT", "wrong INTEGER"):
         pass
 db.execute("CREATE TABLE IF NOT EXISTS favorites(user_id INTEGER, subject TEXT, question TEXT, "
            "PRIMARY KEY(user_id, subject, question))")
+db.execute("CREATE TABLE IF NOT EXISTS past(file TEXT, uid INTEGER, started TEXT, date TEXT, idx INTEGER, "
+           "subject TEXT, question TEXT, answer TEXT, correct TEXT, wrong INTEGER)")
 db.execute("CREATE TABLE IF NOT EXISTS subjects(name TEXT PRIMARY KEY)")
 db.execute("CREATE TABLE IF NOT EXISTS cards(id INTEGER PRIMARY KEY, subject TEXT, text TEXT, answer TEXT)")
 try:
@@ -136,10 +138,45 @@ def load_users():
     db.commit()
 
 
+def load_records():
+    """GitHub에 올려 둔 기록 파일(record*.json)을 읽어서 '내 기록'과 오답 목록에 반영한다. 파일이 기준이에요."""
+    db.execute("DELETE FROM past")
+    found = []
+    for f in HERE.rglob("record*.json"):
+        if any(part.startswith(".") or part == "node_modules" for part in f.relative_to(HERE).parts):
+            continue
+        try:
+            d = json.loads(f.read_text("utf-8"))
+            row = db.execute("SELECT id FROM users WHERE username=?", (str(d["user"]).lower(),)).fetchone()
+            if row and isinstance(d.get("items"), list):
+                found.append((str(d.get("started") or ""), f.name, row[0], str(d.get("date") or "")[:10], d["items"]))
+        except (OSError, ValueError, KeyError, TypeError):
+            print("기록 파일을 읽지 못했어요:", f.name)
+    found.sort()  # 오래된 것부터: 같은 문제는 나중 기록이 이긴다
+    latest = {}
+    for started, name, uid, date, items in found:
+        for i, it in enumerate(items):
+            try:
+                sb, q = str(it["subject"]), str(it["question"])
+                wr = int(bool(it.get("wrong")))
+                db.execute("INSERT INTO past VALUES(?,?,?,?,?,?,?,?,?,?)", (name, uid, started, date, i, sb, q,
+                           str(it.get("answer", "")), str(it.get("correct", "")), wr))
+                latest[(uid, sb, q)] = wr
+            except (KeyError, TypeError):
+                pass
+    for (uid, sb, q), wr in latest.items():
+        if wr:
+            db.execute("INSERT OR IGNORE INTO favorites VALUES(?,?,?)", (uid, sb, q))
+        else:
+            db.execute("DELETE FROM favorites WHERE user_id=? AND subject=? AND question=?", (uid, sb, q))
+    db.commit()
+    print(f"기록 파일 {len(found)}개를 불러왔어요.")
+
+
 class Player:
     def __init__(self, pid, nick, char, writer, uid):
         self.id, self.nick, self.char, self.w, self.uid = pid, nick, char, writer, uid
-        self.done, self.text, self.draft, self.last_msg = False, "", "", 0.0
+        self.done, self.text, self.draft, self.last_msg, self.rec = False, "", "", 0.0, False
 
 
 class Room:
@@ -148,6 +185,7 @@ class Room:
         self.phase, self.deck, self.qi, self.logged, self.sid = "lobby", [], 0, False, ""
         self.timer_on, self.timer_secs, self.deadline, self.task = False, 60, 0.0, None
         self.chat = []
+        self.recset = set()
 
     def arm(self):
         """문제가 시작될 때마다 타이머를 새로 건다. 끄면 취소만 한다."""
@@ -196,7 +234,7 @@ def view(room, me):
     """사람마다 따로 만들어 보냄: 공개 전에는 다른 사람의 답안을 아예 보내지 않는다."""
     cards = load_cards()
     d = {"t": "state", "me": me.id, "code": room.code, "phase": room.phase, "host": room.host,
-         "players": [{"id": p.id, "nick": p.nick, "char": p.char, "done": p.done} for p in room.players.values()],
+         "players": [{"id": p.id, "nick": p.nick, "char": p.char, "done": p.done, "rec": p.rec} for p in room.players.values()],
          "subjects": [s for s, c in cards.items() if c], "counts": {s: len(c) for s, c in cards.items() if c}}
     d["timer"] = {"on": room.timer_on, "secs": room.timer_secs}
     if room.phase == "exam":
@@ -213,6 +251,10 @@ def view(room, me):
             d["my"] = {"id": r[0], "fav": bool(r[1])} if r else None
             c = db.execute("SELECT answer FROM cards WHERE subject=? AND text=? LIMIT 1", (q["subject"], q["text"])).fetchone()
             d["correct"] = (c[0] if c else "") or ""
+    if room.phase == "end":
+        ur = user_row(me.uid)
+        d["record"] = {"on": me.uid in room.recset, "user": ur["username"] if ur else "", "sid": room.sid, "room": room.code,
+                      "admin": bool(ur and ur["admin"])}
     if room.phase == "end":  # 내 채점표: 이번 시험에서 내가 쓴 답 + 현재 즐겨찾기 여부
         d["review"] = [{"id": i, "subject": sb, "question": q, "answer": an, "fav": bool(fv), "correct": co or ""} for i, sb, q, an, fv, co in db.execute(
             "SELECT a.rowid,a.subject,a.question,a.answer,(SELECT 1 FROM favorites f WHERE f.user_id=a.user_id "
@@ -317,6 +359,26 @@ async def act(room, p, t, m):
             p.last_msg = now
             await send_all(room, {"t": "react", "nick": p.nick, "k": k})
         return
+    if t == "rec_all" and room.phase == "end":  # 관리자만: 이번 시험을 친 모든 사람의 기록 파일 내용
+        ur = user_row(p.uid)
+        if ur and ur["admin"]:
+            files = []
+            for (uid,) in db.execute("SELECT DISTINCT user_id FROM answers WHERE sid=?", (room.sid,)).fetchall():
+                u = user_row(uid)
+                if not u:
+                    continue
+                items = [{"subject": sb, "question": q, "answer": an or "", "correct": co or "", "wrong": bool(wr)}
+                         for sb, q, an, wr, co in db.execute(
+                             "SELECT a.subject,a.question,a.answer,a.wrong,(SELECT c.answer FROM cards c WHERE c.subject=a.subject "
+                             "AND c.text=a.question LIMIT 1) FROM answers a WHERE a.sid=? AND a.user_id=? ORDER BY a.rowid",
+                             (room.sid, uid))]
+                files.append({"user": u["username"], "nick": u["nick"], "sid": room.sid, "room": room.code, "items": items})
+            await ws_send(p.w, json.dumps({"t": "recall", "list": files}, ensure_ascii=False))
+        return
+    if t == "rec" and room.phase == "lobby":
+        p.rec = bool(m.get("on"))
+        await broadcast(room)
+        return
     if t == "timer" and host and room.phase == "lobby":
         room.timer_on = bool(m.get("on"))
         try:
@@ -345,6 +407,7 @@ async def act(room, p, t, m):
         except (TypeError, ValueError):
             pass
         room.deck, room.qi, room.phase, room.sid = deck, 0, "exam", str(time.time())
+        room.recset = {q.uid for q in room.players.values() if q.rec}
         room.reset_answers()
         room.arm()
     elif t == "done" and room.phase == "exam" and not room.revealed():
@@ -460,8 +523,20 @@ async def history(w, user, uid):
     recent = [{"ts": ts, "subject": sb, "question": q, "answer": an, "wrong": wr == 1} for ts, sb, q, an, wr in db.execute(
         "SELECT ts,subject,question,answer,wrong FROM answers WHERE user_id=? ORDER BY rowid DESC LIMIT 40", (uid,))]
     favs = db.execute("SELECT COUNT(*) FROM favorites WHERE user_id=?", (uid,)).fetchone()[0]
+    sess = {}
+    for fn, st, dt, sb, q, an, co, wr in db.execute(
+            "SELECT file,started,date,subject,question,answer,correct,wrong FROM past WHERE uid=? ORDER BY started DESC,file,idx", (uid,)):
+        e = sess.setdefault(fn, {"file": fn, "started": st, "date": dt, "n": 0, "wrong": 0, "items": []})
+        e["n"] += 1
+        e["wrong"] += wr
+        e["items"].append({"subject": sb, "question": q, "answer": an, "correct": co, "wrong": bool(wr)})
+    wrongs = [{"subject": sb, "question": q, "times": tm, "correct": co or ""} for sb, q, tm, co in db.execute(
+        "SELECT f.subject,f.question,(SELECT COUNT(*) FROM past p WHERE p.uid=f.user_id AND p.subject=f.subject "
+        "AND p.question=f.question AND p.wrong=1),(SELECT c.answer FROM cards c WHERE c.subject=f.subject AND c.text=f.question LIMIT 1) "
+        "FROM favorites f WHERE f.user_id=? ORDER BY f.subject LIMIT 400", (uid,))]
     await ws_send(w, json.dumps({"t": "history", "nick": u["nick"], "total": total, "graded": graded,
-                                 "wrong": wrong, "favs": favs, "subjects": subjects, "recent": recent},
+                                 "wrong": wrong, "favs": favs, "subjects": subjects, "recent": recent,
+                                 "past": list(sess.values()), "wrongs": wrongs},
                                 ensure_ascii=False))
 
 
@@ -570,6 +645,7 @@ async def main():
         db.commit()
         print(f"관리자 계정을 만들었어요. 아이디: admin / 비밀번호: {pw}")
     sync_cards()
+    load_records()
     port = int(os.environ.get("PORT", 8000))
     server = await asyncio.start_server(handle, "0.0.0.0", port)
     print(f"서버 시작: http://localhost:{port}")

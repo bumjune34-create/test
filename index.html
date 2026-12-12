@@ -132,6 +132,9 @@ body{padding-bottom:96px}
 @keyframes flt{0%{transform:translateY(0) scale(.6);opacity:0}12%{opacity:1;transform:translateY(-30px) scale(1.15)}100%{transform:translateY(-300px) scale(1);opacity:0}}
 @media (prefers-reduced-motion:reduce){.fl{animation:none;opacity:1;bottom:140px}}
 @media (max-width:520px){#reacts{gap:3px;padding:4px}#reacts button{padding:4px 5px;font-size:11px}#reacts button span{font-size:20px}#chatbtn{bottom:74px;height:44px;font-size:16px}#chatbox{bottom:126px}}
+.recbox{margin-top:16px;padding:14px 16px;background:#e3f7d4;box-shadow:var(--bd)}
+.pastd{margin:6px 4px;background:#fff;box-shadow:var(--bd3);padding:8px 12px}
+.pastd summary{cursor:pointer;font-size:19px}
 </style>
 </head>
 <body>
@@ -178,6 +181,7 @@ function connect(first){
     if(m.t==="error"){err=m.msg;if(!U)sv("")}
     else if(m.t==="authed"){U=m;char=CH.includes(m.char)?m.char:CH[0];S=null;chatLog=[];unread=0;err="";sv(m.token);if(m.admin)send({t:"admin_list"})}
     else if(m.t==="chat"){chatLog.push(m);chatLog=chatLog.slice(-60);if(chatOpen)chatDraw();else{unread++;chatDraw()}return}
+    else if(m.t==="recall"){m.list.forEach((f,i)=>setTimeout(()=>saveRecord(f),i*500));return}
     else if(m.t==="chathist"){chatLog=m.list;unread=0;chatDraw();return}
     else if(m.t==="react"){floatReact(m);return}
     else if(m.t==="users"){users=m.list;err=""}
@@ -192,6 +196,18 @@ const val=id=>$("#"+id).value.trim();
 const adminHTML=()=>W("ADMIN",`${HD("계정 관리","")}<div class="wait" style="font-size:16px;margin:0 4px 8px">아이디가 이미 있으면 비밀번호와 닉네임이 바뀌고, 없으면 새 계정이 만들어져요. 비밀번호는 6자 이상.</div><div class="ugrid">${users.map(u=>`<div class="ucard"><div style="font-size:19px">${esc(u.nick)}${u.admin?" (관리자)":""}</div><div class="wait">${esc(u.username)}</div><div style="margin-top:6px"><button class="btn nav" data-hist="${u.id}">기록</button>${u.admin?"":`<button class="btn nav" data-del="${u.id}">삭제</button>`}</div></div>`).join("")}</div>
   <div class="fields"><div><label for="nu" style="margin-top:0">아이디</label><input id="nu"></div><div><label for="np" style="margin-top:0">비밀번호</label><input id="np"></div><div><label for="nn" style="margin-top:0">닉네임</label><input id="nn" maxlength="12"></div><button class="btn" id="add">추가 / 변경</button></div>`);
 
+function downloadRecord(){
+  const wr={};document.querySelectorAll("input.wrong[data-m]").forEach(c=>wr[c.dataset.m]=c.checked);
+  saveRecord({user:S.record.user,nick:(S.players.find(p=>p.id===S.me)||{}).nick||"",sid:S.record.sid,room:S.record.room,
+    items:S.review.map(r=>({subject:r.subject,question:r.question,answer:r.answer||"",correct:r.correct||"",wrong:!!wr[r.id]}))});
+}
+function saveRecord(f){
+  const st=new Date(parseFloat(f.sid)*1000),z=n=>String(n).padStart(2,"0");
+  const date=`${st.getFullYear()}-${z(st.getMonth()+1)}-${z(st.getDate())}`,hm=`${z(st.getHours())}${z(st.getMinutes())}`;
+  const out={app:"card-exam",version:1,user:f.user,nick:f.nick,date,started:st.toISOString(),room:f.room,items:f.items};
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(out,null,2)],{type:"application/json"}));
+  a.download=`record_${f.user}_${date}_${hm}.json`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+}
 function render(){
   const a=$("#app");dockShow(!!(U&&S));
   if(!U){
@@ -226,9 +242,13 @@ function render(){
   }
   if(H){
     a.innerHTML=W("RECORD",`${HD(esc(H.nick)+"의 기록",`<button id="hb" class="btn nav">돌아가기</button>`)}
-    <div style="font-size:20px;margin-bottom:14px">푼 문제 <b>${H.total}</b>개 · 채점한 ${H.graded}개 중 틀린 문제 <b style="color:#c9433a">${H.wrong}</b>개 · 오답 목록 <b>${H.favs}</b>개</div>
-    <div class="ugrid">${H.subjects.map(x=>`<div class="ucard"><div style="font-size:20px">${esc(x.subject)}</div>푼 문제 ${x.n}개<br>틀림 ${x.wrong}개</div>`).join("")||'<span class="wait">아직 기록이 없어요.</span>'}</div>
-    <div class="hr"></div><div style="font-size:20px;margin-bottom:6px">최근 기록</div>${H.recent.map(r=>`<div class="item" style="cursor:default"><div class="body"><span class="wait">${new Date(r.ts*1000).toLocaleString("ko-KR")}</span><br><span class="badge">${esc(r.subject)}</span>${esc(r.question)}${r.wrong?' <span class="badge" style="background:#e0564a">오답</span>':""}<div class="mine">답: ${esc(r.answer||"(입력 없음)")}</div></div></div>`).join("")}`);
+    <div style="font-size:20px;margin-bottom:14px">기록 파일 <b>${H.past.length}</b>개 · 푼 문제 <b>${H.past.reduce((n,s)=>n+s.n,0)}</b>개 · 틀린 문제 목록 <b style="color:#c9433a">${H.favs}</b>개</div>
+    ${H.subjects.length?'<div class="wait" style="font-size:16px;margin:0 4px 6px">이 서버가 켜져 있는 동안 푼 문제</div>':""}<div class="ugrid">${H.subjects.map(x=>`<div class="ucard"><div style="font-size:20px">${esc(x.subject)}</div>푼 문제 ${x.n}개<br>틀림 ${x.wrong}개</div>`).join("")||''}</div>
+    <div class="hr"></div><div style="font-size:20px;margin-bottom:6px">📅 날짜별 기록 <span class="wait" style="font-size:16px">(GitHub에 올린 기록 파일)</span></div>
+    ${H.past.length?H.past.map(s=>`<details class="pastd"><summary>${esc(s.date||"")} ${s.started?new Date(s.started).toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit"}):""} · ${s.n}문제 · 오답 <b style="color:#c9433a">${s.wrong}</b></summary>${s.items.map(r=>`<div class="item" style="cursor:default"><div class="body"><span class="badge">${esc(r.subject)}</span>${esc(r.question)}${r.wrong?' <span class="badge" style="background:#e0564a">오답</span>':""}<div class="mine">내 답: ${esc(r.answer||"(입력 없음)")}</div><div class="right">정답: ${esc(r.correct||"(정답이 입력되지 않았어요)")}</div></div></div>`).join("")}</details>`).join(""):'<span class="wait">아직 불러온 기록 파일이 없어요. 시험 볼 때 "내 기록 남기기"를 체크하면 끝난 뒤 파일을 내려받을 수 있어요.</span>'}
+    <div class="hr"></div><div style="font-size:20px;margin-bottom:6px">❌ 틀린 문제 모아보기 <b>${H.wrongs.length}</b>개</div>
+    ${H.wrongs.map(r=>`<div class="item" style="cursor:default"><div class="body"><span class="badge">${esc(r.subject)}</span>${esc(r.question)}${r.times?` <span class="badge" style="background:#e0564a">${r.times}번 틀림</span>`:""}<div class="right">정답: ${esc(r.correct||"(정답이 입력되지 않았어요)")}</div></div></div>`).join("")||'<span class="wait">오답 목록이 비어 있어요.</span>'}
+    <div class="hr"></div><div style="font-size:20px;margin-bottom:6px">최근 기록 <span class="wait" style="font-size:16px">(이 서버가 켜져 있는 동안만)</span></div>${H.recent.map(r=>`<div class="item" style="cursor:default"><div class="body"><span class="wait">${new Date(r.ts*1000).toLocaleString("ko-KR")}</span><br><span class="badge">${esc(r.subject)}</span>${esc(r.question)}${r.wrong?' <span class="badge" style="background:#e0564a">오답</span>':""}<div class="mine">답: ${esc(r.answer||"(입력 없음)")}</div></div></div>`).join("")}`);
     $("#hb").onclick=()=>{H=null;render()};
     return;
   }
@@ -255,11 +275,12 @@ function render(){
   if(S.phase!=="exam")lastQ=-1;
   if(S.phase==="lobby"){
     const seats=[0,1,2,3].map(i=>{const p=S.players[i];
-      return p?`<div class="seat" style="background:${COL[i]}"><div class="crown">${p.id===S.host?CROWN:""}</div>${av(p.char,92)}<div class="tt">${esc(tt(p.char))}</div><div class="nm">${esc(p.nick)}</div>${p.id===S.me?'<span class="me">나</span>':'<span style="height:26px"></span>'}</div>`
+      return p?`<div class="seat" style="background:${COL[i]}"><div class="crown">${p.id===S.host?CROWN:""}</div>${av(p.char,92)}<div class="tt">${esc(tt(p.char))}</div><div class="nm">${esc(p.nick)}${p.rec?" 📝":""}</div>${p.id===S.me?'<span class="me">나</span>':'<span style="height:26px"></span>'}</div>`
       :`<div class="seat empty"><b>+</b><span style="font-size:18px">빈 자리</span></div>`}).join("");
     const sel=(subjSel||S.subjects).filter(x=>S.subjects.includes(x)),total=sel.reduce((n,x)=>n+S.counts[x],0);
     a.innerHTML=W("LOBBY",`${HD("대기실",`<button id="lv" class="btn nav">나가기</button>`,`방 코드 <b>${esc(S.code)}</b> · ${S.players.length} / 4명`)}<div class="hr"></div>
     <div class="seats">${seats}</div>
+    <label class="chkrow" style="margin:0 0 10px"><input type="checkbox" id="rec" ${me.rec?"checked":""}>📝 내 기록 남기기 <span style="font-weight:500;font-size:16px">(끝나면 내 기록 파일을 내려받을 수 있어요)</span></label>
     ${isHost?`<div style="font-size:20px;margin-bottom:8px">시험 과목 <span style="font-size:17px;font-weight:500">(여러 개 골라 섞어서 칠 수 있어요)</span></div>
       <div class="chips" style="margin-bottom:12px">${S.subjects.map(x=>`<button class="tog ${sel.includes(x)?"sel":""}" data-s="${esc(x)}" aria-pressed="${sel.includes(x)}">${esc(x)} <small>${S.counts[x]}</small></button>`).join("")}<button class="btn nav" id="all">${sel.length===S.subjects.length?"전체 해제":"전체 선택"}</button></div>
       <div class="row"><div style="font-size:20px">선택한 문제 <span style="font-size:26px;color:#c9433a">${total}</span>개를 섞어서 풀어요</div><button class="btn" id="start" ${sel.length?"":"disabled"}>시험 시작</button></div>
@@ -267,6 +288,7 @@ function render(){
       <label class="chkrow" style="margin-top:10px"><input type="checkbox" id="fav" ${favMode?"checked":""}>틀린 문제만 다시 풀기 <span style="font-weight:500">(방 사람들이 체크한 문제)</span></label>${errH()}`
     :`<div class="tset" style="margin:0 0 10px">⏱ ${S.timer.on?`문제당 <b>${S.timer.secs}</b>초 타이머`:"타이머 없음"}</div><div class="say" style="margin:6px 0 0"><div class="pic">${av(hostP.char,92)}</div><div class="bubble"><span class="tag">${esc(hostP.nick)}</span><div style="font-size:21px">방장이 과목을 정하고 시험을 시작할 때까지 기다려 주세요!</div></div></div>`}`);
     $("#lv").onclick=()=>send({t:"leave"});
+    $("#rec").onchange=e=>send({t:"rec",on:e.target.checked});
     if(isHost){
       a.querySelectorAll("[data-s]").forEach(b=>b.onclick=()=>{const x=b.dataset.s;subjSel=sel.includes(x)?sel.filter(y=>y!==x):[...sel,x];render()});
       $("#all").onclick=()=>{subjSel=sel.length===S.subjects.length?[]:[...S.subjects];render()};
@@ -278,10 +300,14 @@ function render(){
     return;
   }
   if(S.phase==="end"){
-    a.innerHTML=W("RESULT",`${HD("시험 완료","","틀린 문제를 체크하면 내 오답 목록에 저장돼요.")}<div class="hr"></div>
+    a.innerHTML=W("RESULT",`${HD("시험 완료","","틀렸거나 모르는 문제를 체크하세요. 체크한 문제는 오답 목록에 저장돼요.")}<div class="hr"></div>
     ${S.review.map(r=>`<label class="item"><input type="checkbox" class="wrong" data-m="${r.id}" ${r.fav?"checked":""}><span class="body"><span class="badge">${esc(r.subject)}</span>${esc(r.question)}<div class="mine">내 답: ${esc(r.answer||"(입력 없음)")}</div><div class="right">정답: ${esc(r.correct||"(정답이 입력되지 않았어요)")}</div></span></label>`).join("")}
+    ${S.record&&S.record.admin?`<div class="recbox"><div style="font-size:20px">👑 관리자: 이번 시험을 친 모든 사람의 기록</div><div class="wait" style="font-size:16px;margin:4px 0 8px">기록 모드 체크와 상관없이 참가자마다 파일 1개씩, 각자의 아이디가 들어간 이름으로 내려받아요. 다른 사람들이 체크를 마친 뒤에 눌러 주세요. (여러 파일 다운로드를 묻으면 허용해 주세요.)</div><button class="btn" id="dlall">참가자 전원 기록 내려받기</button></div>`:""}
+    ${S.record&&S.record.on?`<div class="recbox"><div style="font-size:20px">📝 이번 시험 기록을 파일로 저장할 수 있어요</div><div class="wait" style="font-size:16px;margin:4px 0 8px">체크 표시를 다 마친 뒤에 내려받으세요. 파일을 GitHub 저장소에 올리면, 다음에 서버가 켜질 때 '내 기록'과 '틀린 문제만 다시 풀기'에 반영돼요.</div><button class="btn" id="dl">기록 파일 내려받기</button></div>`:""}
     <div style="margin-top:16px;text-align:right">${isHost?`<button class="btn" id="back">대기실로 돌아가기</button>`:`<span class="wait">방장이 대기실로 돌아갈 때까지 기다려 주세요.</span>`}</div>`);
     a.querySelectorAll("[data-m]").forEach(c=>c.onchange=()=>send({t:"mark",id:+c.dataset.m,wrong:c.checked}));
+    if(S.record&&S.record.on)$("#dl").onclick=()=>downloadRecord();
+    if(S.record&&S.record.admin)$("#dlall").onclick=()=>send({t:"rec_all"});
     if(isHost)$("#back").onclick=()=>send({t:"back"});
     return;
   }
@@ -292,7 +318,7 @@ function render(){
     <div class="say"><div class="pic">${av("삐리",92)}</div><div class="bubble"><span class="tag">${esc(S.question.subject)}</span><div class="q">${esc(S.question.text)}</div></div></div>`;
   a.innerHTML=W(rev?"REVEAL":"EXAM",head+(rev?`<div class="answers">${S.players.map((p,i)=>`<div class="acard" style="background:${COL[i]}"><div class="top">${av(p.char,52)}<div><div class="tt">${esc(tt(p.char))}</div><div class="nm">${esc(p.nick)}</div></div></div><div class="txt">${esc(rev[p.id]||"(입력 없음)")}</div></div>`).join("")}</div>
     <div class="correct"><span class="tag">정답</span>${esc(S.correct||"(정답이 입력되지 않았어요)")}</div>
-    <div class="row" style="margin-top:18px">${S.my?`<label class="chkrow"><input type="checkbox" class="wrong" id="wr" ${S.my.fav?"checked":""}>이 문제 틀렸어요 <span style="font-size:16px;font-weight:500">(내 오답 목록에 저장)</span></label>`:"<span></span>"}
+    <div class="row" style="margin-top:18px">${S.my?`<label class="chkrow"><input type="checkbox" class="wrong" id="wr" ${S.my.fav?"checked":""}>틀렸거나 모르겠어요 <span style="font-size:16px;font-weight:500">(오답 목록에 저장)</span></label>`:"<span></span>"}
     ${isHost?`<button class="btn" id="next">${last?"시험 끝내기":"다음 문제"}</button>`:`<span class="wait">방장이 다음 문제로 넘길 때까지 기다려 주세요.</span>`}</div>`
   :`<label for="ans" style="margin-top:0">내 답안</label><textarea id="ans" ${me.done?"disabled":""}>${esc(draft)}</textarea>
     <div class="row" style="margin-top:14px;justify-content:flex-start"><button class="btn ${me.done?"on":""}" id="done">${me.done?"입력완료 취소":"입력완료"}</button><span class="chips">${chips}</span></div>`));
