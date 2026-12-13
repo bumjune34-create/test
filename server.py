@@ -281,6 +281,7 @@ class Room:
         self.chat = []
         self.mode, self.level = "card", 1
         self.recset = set()
+        self.sig = None
 
     def arm(self):
         """문제가 시작될 때마다 타이머를 새로 건다. 끄면 취소만 한다."""
@@ -301,6 +302,35 @@ class Room:
 
 
 rooms = {}
+watchers = {}  # 로그인했지만 아직 방에 안 들어간 접속들 (방 목록을 실시간으로 보내 준다)
+
+
+def room_list():
+    out = []
+    for r in rooms.values():
+        if not r.players:
+            continue
+        hp = r.players.get(r.host) or next(iter(r.players.values()))
+        out.append({"code": r.code, "host": hp.nick, "char": hp.char, "n": len(r.players), "max": MAX_PLAYERS,
+                    "phase": r.phase, "mode": r.mode, "level": r.level, "names": [q.nick for q in r.players.values()]})
+    out.sort(key=lambda x: (x["phase"] != "lobby", x["code"]))
+    return out
+
+
+async def push_rooms(only=None):
+    txt = json.dumps({"t": "rooms", "list": room_list()}, ensure_ascii=False)
+    for w in ([only] if only else list(watchers.values())):
+        try:
+            await ws_send(w, txt)
+        except Exception:
+            watchers.pop(id(w), None)
+
+
+def new_code():
+    while True:
+        c = "".join(secrets.choice("ABCDEFGHJKMNPQRSTUVWXYZ23456789") for _ in range(4))
+        if c not in rooms:
+            return c
 
 
 async def expire(room, qi, sid):
@@ -409,13 +439,19 @@ async def broadcast(room):
             await ws_send(p.w, json.dumps(view(room, p), ensure_ascii=False))
         except Exception:
             pass
+    sig = (room.phase, len(room.players), room.host, room.mode, room.level)
+    if sig != room.sig:  # 방 목록에 보이는 내용이 바뀌었을 때만 목록을 새로 보낸다
+        room.sig = sig
+        await push_rooms()
 
 
 async def join(m, w, user):
-    code = (str(m.get("room", "")).strip() or "main")[:12]
+    code = new_code() if m.get("new") else str(m.get("room", "")).strip()[:12]
     char = m.get("char") if m.get("char") in CHARS else (user["char"] if user["char"] in CHARS else CHARS[0])
     room, err = rooms.get(code), None
-    if room and room.phase != "lobby":
+    if not room and not m.get("new"):
+        err = "방이 사라졌어요. 목록에서 다시 골라 주세요."
+    elif room and room.phase != "lobby":
         err = "이미 시험이 시작된 방이에요."
     elif room and len(room.players) >= MAX_PLAYERS:
         err = "방이 가득 찼어요. (최대 4명)"
@@ -583,6 +619,7 @@ async def leave(room, p):
         if room.task:
             room.task.cancel()
         rooms.pop(room.code, None)
+        await push_rooms()
         return
     if room.host == p.id:
         room.host = next(iter(room.players))
@@ -744,6 +781,9 @@ async def handle(r, w):
             t = str(m.get("t"))
             if user is None:
                 user = await login(m, w)
+                if user:
+                    watchers[id(w)] = w
+                    await push_rooms(w)
                 if user is None:
                     fails += 1
                     await asyncio.sleep(1)
@@ -752,6 +792,8 @@ async def handle(r, w):
             elif p is None:
                 if t == "join":
                     p, room = await join(m, w, user)
+                    if p:
+                        watchers.pop(id(w), None)
                 elif t == "history":
                     await history(w, user, int(m.get("uid") or user["id"]))
                 elif t == "cards_get" and user["admin"]:
@@ -763,12 +805,15 @@ async def handle(r, w):
             elif t == "leave":
                 await leave(room, p)
                 p = room = None
+                watchers[id(w)] = w
                 await ws_send(w, authed(user))
+                await push_rooms(w)
             else:
                 await act(room, p, t, m)
     except (asyncio.IncompleteReadError, ConnectionError, json.JSONDecodeError, KeyError, IndexError, ValueError, TypeError):
         pass
     finally:
+        watchers.pop(id(w), None)
         if p:
             await leave(room, p)
         w.close()

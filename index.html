@@ -153,6 +153,14 @@ body{padding-bottom:96px}
 .sc{font-weight:700;margin-bottom:4px;color:#2e6b8a}
 .msteps{margin:6px 0 0 24px;padding:0}.msteps li{margin:6px 0;font-size:19px}
 .tog:disabled{opacity:.35;cursor:default}
+.rooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin:8px 0 4px}
+.rm{display:flex;gap:12px;align-items:center;padding:12px;background:#fff;box-shadow:var(--bdl)}
+.rm .info{flex:1;min-width:0}
+.rm .nm2{font-size:21px;font-weight:700;overflow-wrap:anywhere}
+.rm .sub{font-size:16px;color:#5b4a3a}
+.rm.run{opacity:.6;background:#eee}
+.rm .btn{flex:none;padding:8px 16px;font-size:18px}
+.rm .btn:disabled{opacity:.5;cursor:default}
 </style>
 </head>
 <body>
@@ -200,6 +208,7 @@ function connect(first){
     else if(m.t==="authed"){U=m;char=CH.includes(m.char)?m.char:CH[0];S=null;chatLog=[];unread=0;err="";sv(m.token);if(m.admin)send({t:"admin_list"})}
     else if(m.t==="chat"){chatLog.push(m);chatLog=chatLog.slice(-60);if(chatOpen)chatDraw();else{unread++;chatDraw()}return}
     else if(m.t==="recall"){m.list.forEach((f,i)=>setTimeout(()=>saveRecord(f),i*500));return}
+    else if(m.t==="rooms"){RL=m.list;drawRooms();return}
     else if(m.t==="chathist"){chatLog=m.list;unread=0;chatDraw();return}
     else if(m.t==="react"){floatReact(m);return}
     else if(m.t==="users"){users=m.list;err=""}
@@ -226,6 +235,12 @@ function saveRecord(f){
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(out,null,2)],{type:"application/json"}));
   a.download=`record_${f.user}_${date}_${hm}.json`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
 }
+let RL=[];
+function roomMode(r){return r.mode==="model"?`🧩 모형 ${r.level}단계`:"📚 카드"}
+function drawRooms(){const el=$("#roomlist");if(!el)return;
+  el.innerHTML=RL.length?`<div class="rooms">${RL.map(r=>{const full=r.n>=r.max,run=r.phase!=="lobby";return `<div class="rm ${run?"run":""}">${av(r.char,56)}<div class="info"><div class="nm2">${esc(r.host)}의 방</div><div class="sub">${run?"시험 중":full?"가득 참":"대기 중"} · ${r.n}/${r.max}명 · ${roomMode(r)}</div><div class="sub">${esc(r.names.join(", "))}</div></div><button class="btn" data-room="${esc(r.code)}" ${run||full?"disabled":""}>${run?"시험 중":"입장"}</button></div>`}).join("")}</div>`
+    :'<span class="wait">열려 있는 방이 없어요. 새 방을 만들어 보세요!</span>';
+  el.querySelectorAll("[data-room]").forEach(b=>b.onclick=()=>{err="";send({t:"join",room:b.dataset.room,char})})}
 let msubjSel=null,mans=null,mfocus=null;
 const LV=["","순서 연결","빈칸 채우기","첫 글자 힌트","순서대로 쓰기","단계+활동 쓰기"];
 const LVD=["","모형 이름을 보고, 섞인 단계 카드를 1단계부터 순서대로 눌러 연결해요. (클릭만)","단계 이름 중 비어 있는 칸을 보기에서 골라 채워요. (클릭만)","첫 글자만 보고 단계 이름을 직접 적어요.","힌트 없이 단계 이름을 처음부터 끝까지 순서대로 적어요.","단계 이름과 각 단계의 핵심 활동까지 적어요. 공개 후 정답과 비교하며 틀렸거나 모르는 모형을 체크해요."];
@@ -301,13 +316,15 @@ function render(){
   }
   if(!S){
     a.innerHTML=W("HOME",`${HD(`<span class="who">${av(char,52)}<span>안녕, ${esc(U.nick)}</span></span>`,`${U.admin?'<button id="cm" class="btn nav">문제 관리</button>':""}<button id="hist" class="btn nav">내 기록</button><button id="out" class="btn nav">로그아웃</button>`)}<div class="hr"></div>
-    <label for="room" style="margin-top:0">방 코드</label><input id="room" maxlength="12" value="${esc(room)}">
+    <div class="row" style="margin:0 0 6px"><div style="font-size:20px">🚪 열려 있는 방</div><button class="btn" id="newroom">➕ 새 방 만들기</button></div>
+    <div class="wait" style="font-size:16px;margin:0 4px 8px">방에 들어가 같이 풀거나, 새 방을 만들어서 혼자 풀 수 있어요. 시험이 시작된 방에는 들어갈 수 없어요.</div>
+    <div id="roomlist"></div>
     <div style="font-size:20px;margin:22px 0 8px">캐릭터를 골라 주세요</div>
     <div class="picker">${CH.map(c=>`<button class="tile ${c===char?"sel":""}" data-c="${esc(c)}" aria-pressed="${c===char}">${av(c,64)}<span class="tt">${esc(tt(c))}</span><span class="nm">${esc(c)}</span></button>`).join("")}</div>
-    ${errH()}<div style="margin-top:26px"><button class="btn" id="go">입장하기</button></div>`)+(U.admin?adminHTML():"");
-    a.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>{room=$("#room").value;char=b.dataset.c;render()});
-    $("#go").onclick=()=>{room=val("room");err="";send({t:"join",room,char})};
-    $("#room").onkeydown=e=>{if(e.key==="Enter")$("#go").click()};
+    ${errH()}`)+(U.admin?adminHTML():"");
+    drawRooms();
+    a.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>{char=b.dataset.c;render()});
+    $("#newroom").onclick=()=>{err="";send({t:"join",new:true,char})};
     $("#hist").onclick=()=>send({t:"history"});
     $("#out").onclick=()=>{sv("");ws.close()};
     if(U.admin){
@@ -357,7 +374,8 @@ function render(){
     ${S.review.map(r=>`<label class="item"><input type="checkbox" class="wrong" data-m="${r.id}" ${r.fav?"checked":""}><span class="body"><span class="badge">${esc(r.subject)}</span>${esc(r.question)}<div class="mine">내 답: ${esc(r.answer||"(입력 없음)")}</div><div class="right">정답: ${esc(r.correct||"(정답이 입력되지 않았어요)")}</div></span></label>`).join("")}
     ${S.record&&S.record.admin?`<div class="recbox"><div style="font-size:20px">👑 관리자: 이번 시험을 친 모든 사람의 기록</div><div class="wait" style="font-size:16px;margin:4px 0 8px">기록 모드 체크와 상관없이 참가자마다 파일 1개씩, 각자의 아이디가 들어간 이름으로 내려받아요. 다른 사람들이 체크를 마친 뒤에 눌러 주세요. (여러 파일 다운로드를 묻으면 허용해 주세요.)</div><button class="btn" id="dlall">참가자 전원 기록 내려받기</button></div>`:""}
     ${S.record&&S.record.on?`<div class="recbox"><div style="font-size:20px">📝 이번 시험 기록을 파일로 저장할 수 있어요</div><div class="wait" style="font-size:16px;margin:4px 0 8px">체크 표시를 다 마친 뒤에 내려받으세요. 파일을 GitHub 저장소에 올리면, 다음에 서버가 켜질 때 '내 기록'과 '틀린 문제만 다시 풀기'에 반영돼요.</div><button class="btn" id="dl">기록 파일 내려받기</button></div>`:""}
-    <div style="margin-top:16px;text-align:right">${isHost?`<button class="btn" id="back">대기실로 돌아가기</button>`:`<span class="wait">방장이 대기실로 돌아갈 때까지 기다려 주세요.</span>`}</div>`);
+    <div style="margin-top:16px;text-align:right"><button class="btn nav" id="lvx" style="margin-right:10px">나가기</button>${isHost?`<button class="btn" id="back">대기실로 돌아가기</button>`:`<span class="wait">방장이 대기실로 돌아갈 때까지 기다려 주세요.</span>`}</div>`);
+    $("#lvx").onclick=()=>send({t:"leave"});
     a.querySelectorAll("[data-m]").forEach(c=>c.onchange=()=>send({t:"mark",id:+c.dataset.m,wrong:c.checked}));
     if(S.record&&S.record.on)$("#dl").onclick=()=>downloadRecord();
     if(S.record&&S.record.admin)$("#dlall").onclick=()=>send({t:"rec_all"});
@@ -367,7 +385,7 @@ function render(){
   if(S.qi!==lastQ){draft="";mans=null;mfocus=null;lastQ=S.qi}
   const isM=S.question.kind==="model",rev=S.answers, last=S.qi===S.total-1;
   const chips=S.players.map(p=>`<span class="chip ${p.done?"done":""}">${av(p.char,34)} ${esc(p.nick)} ${p.done?`<span class="ok">${CHK("#1d6b2e",16)}완료</span>`:"입력 중"}</span>`).join("");
-  const head=`${HD(isM?`모형 암기 · ${S.question.level}단계`:"카드 시험",`<span style="font-size:24px">${S.qi+1} <span style="opacity:.6">/</span> ${S.total}</span>`)}<div class="bar" role="img" aria-label="${S.qi+1} / ${S.total}"><i style="width:${Math.round((S.qi+1)/S.total*100)}%"></i></div>${S.timer.on&&!rev&&S.leftAt!=null?`<div class="timer" id="tm"><span>⏱</span><div class="tb"><i id="tfill"></i></div><b id="tnum"></b></div>`:""}
+  const head=`${HD(isM?`모형 암기 · ${S.question.level}단계`:"카드 시험",`<button id="lvx" class="btn nav" style="margin-right:12px">나가기</button><span style="font-size:24px">${S.qi+1} <span style="opacity:.6">/</span> ${S.total}</span>`)}<div class="bar" role="img" aria-label="${S.qi+1} / ${S.total}"><i style="width:${Math.round((S.qi+1)/S.total*100)}%"></i></div>${S.timer.on&&!rev&&S.leftAt!=null?`<div class="timer" id="tm"><span>⏱</span><div class="tb"><i id="tfill"></i></div><b id="tnum"></b></div>`:""}
     <div class="say"><div class="pic">${av("삐리",92)}</div><div class="bubble"><span class="tag">${esc(S.question.subject)}</span><div class="q">${esc(isM?S.question.name:S.question.text)}</div>${isM?`<div style="font-size:18px;margin-top:6px;font-weight:500">${LVQ[S.question.level]}</div>`:""}</div></div>`;
   a.innerHTML=W(rev?"REVEAL":"EXAM",head+(rev?`<div class="answers">${S.players.map((p,i)=>`<div class="acard" style="background:${COL[i]}"><div class="top">${av(p.char,52)}<div><div class="tt">${esc(tt(p.char))}</div><div class="nm">${esc(p.nick)}</div></div></div><div class="txt">${isM?mAns(p):esc(rev[p.id]||"(입력 없음)")}</div></div>`).join("")}</div>
     ${isM?mCorrect():`<div class="correct"><span class="tag">정답</span>${esc(S.correct||"(정답이 입력되지 않았어요)")}</div>`}
@@ -375,6 +393,7 @@ function render(){
     ${isHost?`<button class="btn" id="next">${last?"시험 끝내기":"다음 문제"}</button>`:`<span class="wait">방장이 다음 문제로 넘길 때까지 기다려 주세요.</span>`}</div>`
   :`${isM?mInput(me):`<label for="ans" style="margin-top:0">내 답안</label><textarea id="ans" ${me.done?"disabled":""}>${esc(draft)}</textarea>`}
     <div class="row" style="margin-top:14px;justify-content:flex-start"><button class="btn ${me.done?"on":""}" id="done">${me.done?"입력완료 취소":"입력완료"}</button><span class="chips">${chips}</span></div>`));
+  $("#lvx").onclick=()=>{if(confirm("시험에서 나갈까요? 나가면 이 시험에 다시 들어올 수 없어요."))send({t:"leave"})};
   if(rev){if(S.my)$("#wr").onchange=e=>send({t:"mark",id:S.my.id,wrong:e.target.checked});isHost&&($("#next").onclick=()=>send({t:"next"}));return}
   if(isM){bindModel(me);$("#done").onclick=()=>send({t:"done",on:!me.done,text:mSer()});tick();return}
   const ta=$("#ans");ta.oninput=()=>{draft=ta.value;if(S.timer.on){clearTimeout(draftT);draftT=setTimeout(()=>send({t:"draft",text:draft}),250)}};tick();
