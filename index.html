@@ -144,6 +144,8 @@ body{padding-bottom:96px}
 .mrow .slot{flex:1;min-height:46px;display:flex;align-items:center;padding:6px 14px;background:#fff;box-shadow:var(--bd3);font-size:20px;font-weight:500}
 .mrow .slot.fill{background:#e8f6dd;font-weight:700}
 .mrow input[type=text]{margin:0;flex:1;width:auto;height:50px}
+.cz{flex:1;font-size:20px;font-weight:500;line-height:2.3;overflow-wrap:anywhere}
+.cz input[type=text]{display:inline-block;margin:0 3px;height:42px;padding:0 8px;text-align:center;vertical-align:middle;border-bottom:4px solid var(--ink)}
 .mrow select{flex:1;height:50px;border:0;background:#fff;font:700 20px "Noto Sans KR",sans-serif;color:var(--ink);padding:0 12px;box-shadow:var(--bd),inset 4px 4px 0 #e8e0cc}
 .m5 textarea{height:84px;margin:6px 0 0;width:100%}
 .m5 input[type=text]{width:100%}
@@ -242,34 +244,32 @@ function drawRooms(){const el=$("#roomlist");if(!el)return;
     :'<span class="wait">열려 있는 방이 없어요. 새 방을 만들어 보세요!</span>';
   el.querySelectorAll("[data-room]").forEach(b=>b.onclick=()=>{err="";send({t:"join",room:b.dataset.room,char})})}
 let msubjSel=null,mans=null,mfocus=null;
-const LV=["","순서 연결","빈칸 채우기","첫 글자 힌트","순서대로 쓰기","단계+활동 쓰기"];
-const LVD=["","모형 이름을 보고, 섞인 단계 카드를 1단계부터 순서대로 눌러 연결해요. (클릭만)","단계 이름 중 비어 있는 칸을 보기에서 골라 채워요. (클릭만)","첫 글자만 보고 단계 이름을 직접 적어요.","힌트 없이 단계 이름을 처음부터 끝까지 순서대로 적어요.","단계 이름과 각 단계의 핵심 활동까지 적어요. 공개 후 정답과 비교하며 틀렸거나 모르는 모형을 체크해요."];
-const LVQ=["","단계 카드를 1단계부터 순서대로 눌러 연결하세요","비어 있는 칸을 채우세요","첫 글자를 보고 단계 이름을 적으세요","단계 이름을 순서대로 적으세요","단계 이름과 핵심 활동을 적으세요"];
+const LV=["","순서 연결","키워드 빈칸(기본)","키워드 빈칸(심화)","순서대로 쓰기","단계+활동 쓰기"];
+const LVD=["","모형 이름을 보고, 섞인 단계 카드를 1단계부터 순서대로 눌러 연결해요. (클릭만)","단계 이름의 핵심 키워드가 빈칸이에요. 단계마다 1~2개를 직접 적어요.","빈칸이 더 많고 길어요. 붙어 있는 키워드는 한 칸으로 합쳐져서 구절까지 적어야 해요.","힌트 없이 단계 이름을 처음부터 끝까지 순서대로 적어요.","단계 이름과 각 단계의 핵심 활동까지 적어요. 공개 후 정답과 비교하며 틀렸거나 모르는 모형을 체크해요."];
+const LVQ=["","단계 카드를 1단계부터 순서대로 눌러 연결하세요","빈칸에 들어갈 핵심 키워드를 적으세요","빈칸에 들어갈 키워드·구절을 적으세요","단계 이름을 순서대로 적으세요","단계 이름과 핵심 활동을 적으세요"];
 const MK=ok=>ok?'<span class="mk ok">✓</span>':'<span class="mk no">✗</span>';
 const mSer=()=>JSON.stringify(mans);
-function mInit(){const q=S.question;if(mans)return;mans=q.level===1?[]:q.level===2?q.pool.map(()=>""):q.level===5?Array.from({length:q.n},()=>({n:"",d:""})):Array(q.n).fill("")}
+function mInit(){const q=S.question;if(mans)return;mans=q.level===1?[]:(q.level===2||q.level===3)?Array(q.nb).fill(""):q.level===5?Array.from({length:q.n},()=>({n:"",d:""})):Array(q.n).fill("")}
 function mInput(me){mInit();const q=S.question,dis=me.done?"disabled":"";
   if(q.level===1){const used=new Set(mans);return `<div style="font-size:19px;margin:6px 0">내 순서</div><div class="mlist">${Array.from({length:q.n},(_,i)=>`<div class="mrow"><span class="no">${i+1}</span><span class="slot ${mans[i]!=null?"fill":""}">${mans[i]!=null?esc(q.chips[mans[i]]):""}</span></div>`).join("")}</div>
     <div style="font-size:19px;margin:10px 0 6px">단계 카드</div><div class="chips">${q.chips.map((c,i)=>`<button class="tog" data-c="${i}" ${dis||used.has(i)?"disabled":""}>${esc(c)}</button>`).join("")}</div>
     <div class="row" style="justify-content:flex-start;margin:8px 0 0"><button class="btn nav" id="undo" ${dis}>되돌리기</button><button class="btn nav" id="clr" ${dis}>처음부터</button></div>`}
-  if(q.level===2)return `<div class="mlist">${q.slots.map((s,i)=>{if(s!=null)return `<div class="mrow"><span class="no">${i+1}</span><span class="slot fill">${esc(s)}</span></div>`;const j=q.slots.slice(0,i).filter(x=>x==null).length;
-    return `<div class="mrow"><span class="no">${i+1}</span><select data-j="${j}" ${dis}><option value="">▼ 선택</option>${q.pool.map(o=>`<option value="${esc(o)}" ${mans[j]===o?"selected":""}>${esc(o)}</option>`).join("")}</select></div>`}).join("")}</div>`;
+  if(q.level===2||q.level===3){let j=0;return `<div class="mlist">${q.cloze.map((segs,i)=>`<div class="mrow"><span class="no">${i+1}</span><div class="cz">${segs.map(x=>typeof x==="string"?esc(x):`<input data-i="${j}" type="text" ${dis} value="${esc(mans[j])}" style="width:${Math.max(3.4,x.b*1.15+2)}em" autocomplete="off" aria-label="빈칸 ${++j}">`).join("")}</div></div>`).join("")}</div>`}
   if(q.level===5)return `<div class="mlist">${mans.map((v,i)=>`<div class="mrow m5"><span class="no">${i+1}</span><div style="flex:1"><input data-i="${i}" data-f="n" type="text" ${dis} value="${esc(v.n)}" placeholder="단계 이름" autocomplete="off"><textarea data-i="${i}" data-f="d" ${dis} placeholder="핵심 활동">${esc(v.d)}</textarea></div></div>`).join("")}</div>`;
-  return `<div class="mlist">${mans.map((v,i)=>`<div class="mrow"><span class="no">${i+1}</span><input data-i="${i}" type="text" ${dis} value="${esc(v)}" placeholder="${q.level===3?esc(q.hints[i].c+"○".repeat(Math.max(0,q.hints[i].n-1))):(i+1)+"단계"}" autocomplete="off"></div>`).join("")}</div>`}
+  return `<div class="mlist">${mans.map((v,i)=>`<div class="mrow"><span class="no">${i+1}</span><input data-i="${i}" type="text" ${dis} value="${esc(v)}" placeholder="${i+1}단계" autocomplete="off"></div>`).join("")}</div>`}
 function mDraft(){if(S.timer.on){clearTimeout(draftT);draftT=setTimeout(()=>send({t:"draft",text:mSer()}),250)}}
 function bindModel(me){const q=S.question,a=$("#app");
   if(q.level===1){a.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>{mans.push(+b.dataset.c);mDraft();render()});$("#undo").onclick=()=>{mans.pop();mDraft();render()};$("#clr").onclick=()=>{mans=[];mDraft();render()}}
-  else if(q.level===2)a.querySelectorAll("select[data-j]").forEach(s=>s.onchange=()=>{mans[+s.dataset.j]=s.value;mDraft()});
   else a.querySelectorAll("[data-i]").forEach(el=>{const st=()=>mfocus={i:+el.dataset.i,f:el.dataset.f||"",p:el.selectionStart};
-    el.oninput=()=>{const i=+el.dataset.i;if(q.level===5)mans[i][el.dataset.f]=el.value;else mans[i]=el.value;st();mDraft()};el.onfocus=st});
+    el.oninput=()=>{const i=+el.dataset.i;if(q.level===5)mans[i][el.dataset.f]=el.value;else mans[i]=el.value;st();mDraft()};el.onfocus=st;el.onkeydown=ev=>{if(ev.key==="Enter"&&q.level!==5){ev.preventDefault();const n=a.querySelector(`[data-i="${+el.dataset.i+1}"]`);if(n)n.focus()}}});
   if(mfocus&&!me.done&&!document.activeElement.closest("#dock")){const el=a.querySelector(`[data-i="${mfocus.i}"]${mfocus.f?`[data-f="${mfocus.f}"]`:""}`);if(el){el.focus();try{el.setSelectionRange(mfocus.p,mfocus.p)}catch(e){}}}}
 function mAns(p){const q=S.question,raw=S.answers[p.id];if(!raw)return "(입력 없음)";let a=[];try{const x=JSON.parse(raw);if(Array.isArray(x))a=x}catch(e){}
   const g=S.grades[p.id]||[],lv=q.level;let rows;
   if(lv===1)rows=Array.from({length:q.n},(_,i)=>`${i+1}. ${a[i]!=null&&q.chips[a[i]]!=null?esc(q.chips[a[i]]):"—"} ${MK(g[i])}`);
-  else if(lv===2)rows=q.pool.map((_,j)=>`빈칸 ${j+1}: ${esc(a[j]||"—")} ${MK(g[j])}`);
+  else if(lv===2||lv===3)rows=Array.from({length:q.nb},(_,j)=>`빈칸 ${j+1}: ${esc(a[j]||"—")} ${MK(g[j])}`);
   else rows=Array.from({length:q.n},(_,i)=>{const v=a[i],o=v&&typeof v==="object";return `${i+1}. ${esc((o?v.n:v)||"—")} ${MK(g[i])}${o&&v.d?`<div class="dd">${esc(v.d)}</div>`:""}`});
   return `<div class="sc">${g.filter(Boolean).length} / ${g.length}</div>`+rows.map(r=>`<div class="mans">${r}</div>`).join("")}
-const mCorrect=()=>`<div class="correct"><span class="tag">정답</span><ol class="msteps">${S.model.steps.map(s=>`<li><b>${esc(s.name)}</b>${s.details.length?`<div class="dd">${s.details.map(esc).join(" · ")}</div>`:""}</li>`).join("")}</ol></div>`;
+const mCorrect=()=>`<div class="correct"><span class="tag">정답</span>${S.model.blanks?`<div style="margin:6px 0;font-weight:700">${S.model.blanks.map((b,j)=>`빈칸 ${j+1}: ${esc(b)}`).join(" · ")}</div>`:""}<ol class="msteps">${S.model.steps.map(s=>`<li><b>${esc(s.name)}</b>${s.details.length?`<div class="dd">${s.details.map(esc).join(" · ")}</div>`:""}</li>`).join("")}</ol></div>`;
 function render(){
   const a=$("#app");dockShow(!!(U&&S));
   if(!U){

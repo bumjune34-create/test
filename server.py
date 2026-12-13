@@ -67,6 +67,73 @@ def norm(x):
     return x[:-2] if x.endswith("하기") else x
 
 
+_STOP = {"및", "또는", "등", "중", "후", "전", "위한", "통한", "대한", "관한"}
+_GEN = {"학습", "활동", "수업", "내용", "과정", "방법", "단계", "관련"}
+_SUF = sorted(["하기", "하는", "하고", "하여", "시키기", "에서", "으로", "의", "을", "를", "은", "는", "이", "가", "과", "와", "에", "로", "도", "만"],
+              key=len, reverse=True)
+
+
+def _stem(tok):
+    for sf in _SUF:
+        if tok.endswith(sf) and len(tok) - len(sf) >= 2:
+            return tok[:-len(sf)], sf
+    return tok, ""
+
+
+def cloze_step(name, level, ctx=None, title=""):
+    """단계 이름 하나를 키워드 빈칸으로 만든다. 반환: (조각 목록[str | {"b":글자수}], [(정답, 접미사 붙인 정답)])
+    2단계: 단계마다 핵심 단어 1개(짧은 빈칸). 3단계: 핵심 단어를 더 많이, 붙어 있는 단어는 한 칸으로 묶어 길게."""
+    toks = [(m.start(), m.end(), m.group()) for m in re.finditer(r"\S+", name)]
+    cand = []  # (토큰 번호, 점수, 어간 길이)
+    info = {}
+    for k, (a, b, t) in enumerate(toks):
+        if t in _STOP or not re.fullmatch(r"[가-힣A-Za-z0-9]+", t):
+            continue
+        st, sf = _stem(t)
+        if len(st) < 2 or re.fullmatch(r"[0-9]+", st):
+            continue
+        info[k] = (st, sf)
+        sc = len(st) - (3 if st in _GEN else 0) - (2 if st.endswith("적") or st in title else 0) - (1 if ctx and ctx.get(st, 0) > 1 else 0)
+        cand.append((k, sc))
+    if not cand:
+        return [name], []
+    c = len(cand)
+    want = (1 if c <= 3 else 2) if level == 2 else (1 if c == 1 else max(2, -(-c * 3 // 4)))
+    want = min(want, len(cand))
+    order = sorted(cand, key=lambda c: (-c[1], c[0]))
+    sel = []
+    if level == 2:  # 2단계는 빈칸끼리 붙지 않게 고른다
+        for k, _ in order:
+            if len(sel) < want and all(abs(k - j) > 1 for j in sel):
+                sel.append(k)
+        if not sel:
+            sel = [order[0][0]]
+    else:
+        sel = [k for k, _ in order[:want]]
+    sel.sort()
+    # 3단계: 붙어 있는 선택 토큰은 한 칸으로 묶는다 / 단어 하나짜리 단계는 접미사까지 통째로 가린다
+    groups, whole = [], len(cand) == 1 and level == 3
+    for k in sel:
+        if groups and groups[-1][-1] == k - 1 and level == 3:
+            groups[-1].append(k)
+        else:
+            groups.append([k])
+    segs, ans, pos = [], [], 0
+    for g in groups:
+        k0, k1 = g[0], g[-1]
+        a = toks[k0][0]
+        st1, sf1 = info[k1]
+        end = toks[k1][1] if whole else toks[k1][1] - len(sf1)
+        full = name[a:end]
+        alt = name[a:toks[k1][1]]
+        segs.append(name[pos:a])
+        segs.append({"b": len(full.replace(" ", ""))})
+        ans.append((full, alt))
+        pos = end
+    segs.append(name[pos:])
+    return [x for x in segs if x != ""], ans
+
+
 def model_item(sb, md, level):
     """모형 하나를 문제로 만든다. 'pub' 은 화면에 보내도 되는 부분(정답 제외)."""
     steps, n = md["steps"], len(md["steps"])
@@ -79,14 +146,15 @@ def model_item(sb, md, level):
             if [norm(c) for c in chips] != [norm(x["name"]) for x in steps]:
                 break
         pub["chips"] = chips
-    elif level == 2:
-        k = 1 if n <= 3 else 2 if n <= 4 else 3
-        blanks = sorted(random.sample(range(n), k))
-        it["blanks"] = blanks
-        pub["slots"] = [None if i in blanks else steps[i]["name"] for i in range(n)]
-        pub["pool"] = random.sample([steps[i]["name"] for i in blanks], k)
-    elif level == 3:
-        pub["hints"] = [{"c": x["name"][:1], "n": len(x["name"])} for x in steps]
+    elif level in (2, 3):
+        ctx = {}
+        for x in steps:
+            for w in {_stem(t)[0] for t in x["name"].split()}:
+                ctx[w] = ctx.get(w, 0) + 1
+        cl = [cloze_step(x["name"], level, ctx, md["name"]) for x in steps]
+        pub["cloze"] = [c[0] for c in cl]
+        it["blanks"] = [a for c in cl for a in c[1]]
+        pub["nb"] = len(it["blanks"])
     it["pub"] = pub
     return it
 
@@ -107,8 +175,8 @@ def grade(q, text):
         chips = q["pub"]["chips"]
         return [i < len(a) and isinstance(a[i], int) and 0 <= a[i] < len(chips) and norm(chips[a[i]]) == nm(i)
                 for i in range(len(steps))]
-    if lv == 2:
-        return [j < len(a) and isinstance(a[j], str) and norm(a[j]) == nm(i) for j, i in enumerate(q["blanks"])]
+    if lv in (2, 3):
+        return [j < len(a) and isinstance(a[j], str) and norm(a[j]) in (norm(x), norm(y)) for j, (x, y) in enumerate(q["blanks"])]
     out = []
     for i in range(len(steps)):
         v = a[i] if i < len(a) else ""
@@ -124,7 +192,7 @@ def readable(q, text):
     if lv == 1:
         chips = q["pub"]["chips"]
         return pre + " → ".join(f"{i + 1}.{chips[x]}" for i, x in enumerate(a) if isinstance(x, int) and 0 <= x < len(chips))
-    if lv == 2:
+    if lv in (2, 3):
         return pre + ", ".join(f"빈칸{j + 1}: {v}" for j, v in enumerate(a))
     parts = []
     for i, v in enumerate(a):
@@ -136,6 +204,9 @@ def readable(q, text):
 
 
 def correct_text(q):
+    if q["level"] in (2, 3):
+        return ", ".join(f"빈칸{j + 1}: {x}" for j, (x, _) in enumerate(q["blanks"])) + "  ※ " + " / ".join(
+            f"{i + 1}.{x['name']}" for i, x in enumerate(q["model"]["steps"]))
     return " / ".join(f"{i + 1}.{x['name']}" + (f" [{'; '.join(x['details'])}]" if q["level"] == 5 and x["details"] else "")
                       for i, x in enumerate(q["model"]["steps"]))
 
@@ -381,6 +452,8 @@ def view(room, me):
             if q.get("model"):
                 d["correct"] = correct_text(q)
                 d["model"] = {"level": q["level"], "steps": q["model"]["steps"]}
+                if q["level"] in (2, 3):
+                    d["model"]["blanks"] = [x for x, _ in q["blanks"]]
                 d["grades"] = {p.id: grade(q, p.text) for p in room.players.values()}
     if room.phase == "end":
         ur = user_row(me.uid)
