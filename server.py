@@ -336,7 +336,7 @@ async def join(m, w, user):
     return p, room
 
 
-REACTS = 5
+REACTS = 8
 
 
 async def act(room, p, t, m):

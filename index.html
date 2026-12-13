@@ -128,10 +128,13 @@ body{padding-bottom:96px}
 #fx{position:fixed;inset:0;z-index:40;pointer-events:none;overflow:hidden}
 .fl{position:absolute;bottom:90px;display:flex;flex-direction:column;align-items:center;animation:flt 2.4s ease-out forwards}
 .fl span{font-size:46px;line-height:1}
+.fl span svg{width:56px;height:56px;display:block}
+#reacts button span svg{width:30px;height:30px;display:block}
+#reacts{flex-wrap:wrap;justify-content:center;width:max-content;max-width:96vw}
 .fl small{font:700 15px "Noto Sans KR",sans-serif;background:var(--cream);padding:1px 8px;box-shadow:var(--bd3);margin-top:2px}
 @keyframes flt{0%{transform:translateY(0) scale(.6);opacity:0}12%{opacity:1;transform:translateY(-30px) scale(1.15)}100%{transform:translateY(-300px) scale(1);opacity:0}}
 @media (prefers-reduced-motion:reduce){.fl{animation:none;opacity:1;bottom:140px}}
-@media (max-width:520px){#reacts{gap:3px;padding:4px}#reacts button{padding:4px 5px;font-size:11px}#reacts button span{font-size:20px}#chatbtn{bottom:74px;height:44px;font-size:16px}#chatbox{bottom:126px}}
+@media (max-width:520px){body{padding-bottom:150px}#reacts{gap:3px;padding:4px;width:94vw}#reacts button{flex:1 1 22%}#reacts button{padding:4px 5px;font-size:11px}#reacts button span{font-size:20px}#chatbtn{bottom:132px;height:44px;font-size:16px}#chatbox{bottom:184px}}
 .recbox{margin-top:16px;padding:14px 16px;background:#e3f7d4;box-shadow:var(--bd)}
 .pastd{margin:6px 4px;background:#fff;box-shadow:var(--bd3);padding:8px 12px}
 .pastd summary{cursor:pointer;font-size:19px}
@@ -328,7 +331,7 @@ function render(){
   $("#done").onclick=()=>{draft=ta.value;send({t:"done",on:!me.done,text:draft})};
 }
 
-const RX=[["👍","좋아요"],["😂","웃겨요"],["🤪","바보같아요"],["🐌","느려요"],["😭","아까워요"]];
+const RX=[["👍","좋아요"],["😂","웃겨요"],["🤪","바보같아요"],["🐌","느려요"],["😭","아까워요"],["💀","죽고싶어요"],["🥴","저능해요"],["<svg viewBox=\"0 0 16 16\" shape-rendering=\"crispEdges\" aria-hidden=\"true\"><rect x=\"4\" y=\"6\" width=\"8\" height=\"1\" fill=\"#8a4b14\"/><rect x=\"3\" y=\"7\" width=\"10\" height=\"1\" fill=\"#b5651d\"/><rect x=\"2\" y=\"8\" width=\"12\" height=\"1\" fill=\"#b5651d\"/><rect x=\"2\" y=\"9\" width=\"12\" height=\"1\" fill=\"#b5651d\"/><rect x=\"2\" y=\"10\" width=\"12\" height=\"1\" fill=\"#b5651d\"/><rect x=\"3\" y=\"11\" width=\"10\" height=\"1\" fill=\"#b5651d\"/><rect x=\"3\" y=\"12\" width=\"10\" height=\"1\" fill=\"#b5651d\"/><rect x=\"4\" y=\"13\" width=\"8\" height=\"1\" fill=\"#b5651d\"/><rect x=\"5\" y=\"14\" width=\"6\" height=\"1\" fill=\"#8a4b14\"/><rect x=\"3\" y=\"8\" width=\"1\" height=\"1\" fill=\"#d98a3d\"/><rect x=\"3\" y=\"9\" width=\"1\" height=\"1\" fill=\"#d98a3d\"/><rect x=\"3\" y=\"10\" width=\"1\" height=\"1\" fill=\"#d98a3d\"/><rect x=\"5\" y=\"10\" width=\"6\" height=\"1\" fill=\"#8a4b14\"/><rect x=\"5\" y=\"11\" width=\"6\" height=\"1\" fill=\"#8a4b14\"/><rect x=\"5\" y=\"3\" width=\"6\" height=\"1\" fill=\"#5da83a\"/><rect x=\"4\" y=\"4\" width=\"8\" height=\"1\" fill=\"#5da83a\"/><rect x=\"4\" y=\"5\" width=\"8\" height=\"1\" fill=\"#5da83a\"/><rect x=\"3\" y=\"6\" width=\"10\" height=\"1\" fill=\"#5da83a\"/><rect x=\"4\" y=\"2\" width=\"2\" height=\"1\" fill=\"#5da83a\"/><rect x=\"10\" y=\"2\" width=\"2\" height=\"1\" fill=\"#5da83a\"/><rect x=\"3\" y=\"6\" width=\"1\" height=\"1\" fill=\"#3f7d28\"/><rect x=\"12\" y=\"6\" width=\"1\" height=\"1\" fill=\"#3f7d28\"/><rect x=\"4\" y=\"2\" width=\"1\" height=\"1\" fill=\"#fff\"/><rect x=\"5\" y=\"2\" width=\"1\" height=\"1\" fill=\"#222\"/><rect x=\"10\" y=\"2\" width=\"1\" height=\"1\" fill=\"#fff\"/><rect x=\"11\" y=\"2\" width=\"1\" height=\"1\" fill=\"#222\"/><rect x=\"6\" y=\"5\" width=\"4\" height=\"1\" fill=\"#2d5a1e\"/><rect x=\"7\" y=\"3\" width=\"1\" height=\"1\" fill=\"#8fcf6a\"/><rect x=\"9\" y=\"4\" width=\"1\" height=\"1\" fill=\"#8fcf6a\"/></svg>","콩쥐야 조때써"]];
 let chatLog=[],unread=0,chatOpen=false,tickId=null,draftT=null;
 function chatLine(m){return `<div>${av(m.char,22)}<span><b>${esc(m.nick)}</b> ${esc(m.text)}</span></div>`}
 function chatDraw(){const l=$("#chatlog");l.innerHTML=chatLog.length?chatLog.map(chatLine).join(""):'<span class="none">아직 메시지가 없어요.</span>';l.scrollTop=l.scrollHeight;const u=$("#unread");u.hidden=!unread;u.textContent=unread}
