@@ -8,7 +8,7 @@
 그 파일을 GitHub에 올리면 인터넷 서버에도 반영됩니다. (메모장으로 직접 고쳐도 됩니다.)
 답안 기록은 DATA_DIR(기본: 이 폴더)의 exam.db(SQLite)의 answers 표에 쌓입니다.
 """
-import asyncio, base64, hashlib, hmac, json, os, random, secrets, sqlite3, struct, time
+import asyncio, base64, hashlib, hmac, json, os, random, re, secrets, sqlite3, struct, time
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -43,7 +43,101 @@ try:
     db.execute("ALTER TABLE cards ADD COLUMN answer TEXT")
 except sqlite3.OperationalError:
     pass
+try:
+    db.execute("ALTER TABLE answers ADD COLUMN correct TEXT")
+except sqlite3.OperationalError:
+    pass
 SESSION_SEC = 30 * 86400
+MODELS = {}  # 모형 암기 모드 자료: {과목: [{"name", "steps":[{"name","details"}]}]}  (models.json)
+LEVELS = 5
+
+
+def load_models():
+    MODELS.clear()
+    f = HERE / "models.json"
+    if f.exists():
+        for m in json.loads(f.read_text("utf-8")):
+            if m.get("steps"):
+                MODELS.setdefault(m["subject"], []).append({"name": m["name"], "steps": [
+                    {"name": s["name"], "details": s.get("details", [])} for s in m["steps"]]})
+
+
+def norm(x):
+    x = re.sub(r"[\s·ㆍ.,:;()\[\]\-~]", "", str(x)).lower()
+    return x[:-2] if x.endswith("하기") else x
+
+
+def model_item(sb, md, level):
+    """모형 하나를 문제로 만든다. 'pub' 은 화면에 보내도 되는 부분(정답 제외)."""
+    steps, n = md["steps"], len(md["steps"])
+    it = {"subject": sb, "text": "[모형] " + md["name"], "level": level, "model": md}
+    pub = {"kind": "model", "level": level, "subject": sb, "text": it["text"], "name": md["name"], "n": n}
+    if level == 1:
+        chips = [x["name"] for x in steps]
+        for _ in range(6):
+            random.shuffle(chips)
+            if [norm(c) for c in chips] != [norm(x["name"]) for x in steps]:
+                break
+        pub["chips"] = chips
+    elif level == 2:
+        k = 1 if n <= 3 else 2 if n <= 4 else 3
+        blanks = sorted(random.sample(range(n), k))
+        it["blanks"] = blanks
+        pub["slots"] = [None if i in blanks else steps[i]["name"] for i in range(n)]
+        pub["pool"] = random.sample([steps[i]["name"] for i in blanks], k)
+    elif level == 3:
+        pub["hints"] = [{"c": x["name"][:1], "n": len(x["name"])} for x in steps]
+    it["pub"] = pub
+    return it
+
+
+def _ans(text):
+    try:
+        a = json.loads(text) if text else []
+    except ValueError:
+        a = []
+    return a if isinstance(a, list) else []
+
+
+def grade(q, text):
+    """자동 채점: 레벨 1·3·4·5 는 단계마다, 레벨 2 는 빈칸마다 맞았는지 [True/False, ...]"""
+    steps, lv, a = q["model"]["steps"], q["level"], _ans(text)
+    nm = lambda i: norm(steps[i]["name"])
+    if lv == 1:
+        chips = q["pub"]["chips"]
+        return [i < len(a) and isinstance(a[i], int) and 0 <= a[i] < len(chips) and norm(chips[a[i]]) == nm(i)
+                for i in range(len(steps))]
+    if lv == 2:
+        return [j < len(a) and isinstance(a[j], str) and norm(a[j]) == nm(i) for j, i in enumerate(q["blanks"])]
+    out = []
+    for i in range(len(steps)):
+        v = a[i] if i < len(a) else ""
+        v = v.get("n", "") if isinstance(v, dict) else v
+        out.append(isinstance(v, str) and norm(v) == nm(i))
+    return out
+
+
+def readable(q, text):
+    """DB·기록 파일에 남길 사람이 읽는 답안"""
+    steps, lv, a = q["model"]["steps"], q["level"], _ans(text)
+    pre = f"[레벨{lv}] "
+    if lv == 1:
+        chips = q["pub"]["chips"]
+        return pre + " → ".join(f"{i + 1}.{chips[x]}" for i, x in enumerate(a) if isinstance(x, int) and 0 <= x < len(chips))
+    if lv == 2:
+        return pre + ", ".join(f"빈칸{j + 1}: {v}" for j, v in enumerate(a))
+    parts = []
+    for i, v in enumerate(a):
+        if isinstance(v, dict):
+            parts.append(f"{i + 1}.{v.get('n', '')}" + (f" ({v.get('d')})" if v.get("d") else ""))
+        else:
+            parts.append(f"{i + 1}.{v}")
+    return pre + " / ".join(parts)
+
+
+def correct_text(q):
+    return " / ".join(f"{i + 1}.{x['name']}" + (f" [{'; '.join(x['details'])}]" if q["level"] == 5 and x["details"] else "")
+                      for i, x in enumerate(q["model"]["steps"]))
 
 
 def sha(s):
@@ -185,6 +279,7 @@ class Room:
         self.phase, self.deck, self.qi, self.logged, self.sid = "lobby", [], 0, False, ""
         self.timer_on, self.timer_secs, self.deadline, self.task = False, 60, 0.0, None
         self.chat = []
+        self.mode, self.level = "card", 1
         self.recset = set()
 
     def arm(self):
@@ -237,10 +332,12 @@ def view(room, me):
          "players": [{"id": p.id, "nick": p.nick, "char": p.char, "done": p.done, "rec": p.rec} for p in room.players.values()],
          "subjects": [s for s, c in cards.items() if c], "counts": {s: len(c) for s, c in cards.items() if c}}
     d["timer"] = {"on": room.timer_on, "secs": room.timer_secs}
+    d["mode"], d["level"], d["msubjects"] = room.mode, room.level, {s: len(v) for s, v in MODELS.items()}
     if room.phase == "exam":
         if room.timer_on and not room.revealed():
             d["left"] = max(0.0, room.deadline - time.time())
-        d.update(qi=room.qi, total=len(room.deck), question=room.deck[room.qi])
+        cur = room.deck[room.qi]
+        d.update(qi=room.qi, total=len(room.deck), question=cur.get("pub", cur))
         if room.revealed():
             d["answers"] = {p.id: p.text for p in room.players.values()}
             q = room.deck[room.qi]  # 지금 문제에 대한 내 기록(풀면서 틀린 문제 체크용)
@@ -251,6 +348,10 @@ def view(room, me):
             d["my"] = {"id": r[0], "fav": bool(r[1])} if r else None
             c = db.execute("SELECT answer FROM cards WHERE subject=? AND text=? LIMIT 1", (q["subject"], q["text"])).fetchone()
             d["correct"] = (c[0] if c else "") or ""
+            if q.get("model"):
+                d["correct"] = correct_text(q)
+                d["model"] = {"level": q["level"], "steps": q["model"]["steps"]}
+                d["grades"] = {p.id: grade(q, p.text) for p in room.players.values()}
     if room.phase == "end":
         ur = user_row(me.uid)
         d["record"] = {"on": me.uid in room.recset, "user": ur["username"] if ur else "", "sid": room.sid, "room": room.code,
@@ -259,7 +360,7 @@ def view(room, me):
         d["review"] = [{"id": i, "subject": sb, "question": q, "answer": an, "fav": bool(fv), "correct": co or ""} for i, sb, q, an, fv, co in db.execute(
             "SELECT a.rowid,a.subject,a.question,a.answer,(SELECT 1 FROM favorites f WHERE f.user_id=a.user_id "
             "AND f.subject=a.subject AND f.question=a.question), "
-            "(SELECT c.answer FROM cards c WHERE c.subject=a.subject AND c.text=a.question LIMIT 1) "
+            "COALESCE(NULLIF(a.correct,''),(SELECT c.answer FROM cards c WHERE c.subject=a.subject AND c.text=a.question LIMIT 1)) "
             "FROM answers a WHERE a.sid=? AND a.user_id=? "
             "ORDER BY a.rowid", (room.sid, me.uid))]
     return d
@@ -298,9 +399,10 @@ async def broadcast(room):
     if room.revealed() and not room.logged:
         room.logged = True
         q = room.deck[room.qi]
-        db.executemany("INSERT INTO answers(ts,room,nick,subject,question,answer,user_id,sid) VALUES(?,?,?,?,?,?,?,?)",
-                       [(time.time(), room.code, p.nick, q["subject"], q["text"], p.text, p.uid, room.sid)
-                        for p in room.players.values()])
+        mdl = bool(q.get("model"))
+        db.executemany("INSERT INTO answers(ts,room,nick,subject,question,answer,user_id,sid,correct) VALUES(?,?,?,?,?,?,?,?,?)",
+                       [(time.time(), room.code, p.nick, q["subject"], q["text"], readable(q, p.text) if mdl else p.text,
+                         p.uid, room.sid, correct_text(q) if mdl else None) for p in room.players.values()])
         db.commit()
     for p in list(room.players.values()):
         try:
@@ -342,7 +444,7 @@ REACTS = 8
 async def act(room, p, t, m):
     host = room.host == p.id
     if t == "draft":  # 쓰는 중인 내용 (타이머가 끝났을 때 그대로 제출하기 위해)
-        p.draft = str(m.get("text", ""))[:500]
+        p.draft = str(m.get("text", ""))[:4000]
         return
     if t == "chat":
         text = str(m.get("text", "")).strip()[:200]
@@ -369,8 +471,8 @@ async def act(room, p, t, m):
                     continue
                 items = [{"subject": sb, "question": q, "answer": an or "", "correct": co or "", "wrong": bool(wr)}
                          for sb, q, an, wr, co in db.execute(
-                             "SELECT a.subject,a.question,a.answer,a.wrong,(SELECT c.answer FROM cards c WHERE c.subject=a.subject "
-                             "AND c.text=a.question LIMIT 1) FROM answers a WHERE a.sid=? AND a.user_id=? ORDER BY a.rowid",
+                             "SELECT a.subject,a.question,a.answer,a.wrong,COALESCE(NULLIF(a.correct,''),(SELECT c.answer FROM cards c WHERE c.subject=a.subject "
+                             "AND c.text=a.question LIMIT 1)) FROM answers a WHERE a.sid=? AND a.user_id=? ORDER BY a.rowid",
                              (room.sid, uid))]
                 files.append({"user": u["username"], "nick": u["nick"], "sid": room.sid, "room": room.code, "items": items})
             await ws_send(p.w, json.dumps({"t": "recall", "list": files}, ensure_ascii=False))
@@ -387,7 +489,43 @@ async def act(room, p, t, m):
             pass
         await broadcast(room)
         return
-    if t == "start" and host and room.phase == "lobby":
+    if t == "mode" and host and room.phase == "lobby":
+        room.mode = "model" if m.get("mode") == "model" else "card"
+        try:
+            room.level = max(1, min(LEVELS, int(m.get("level", room.level))))
+        except (TypeError, ValueError):
+            pass
+        await broadcast(room)
+        return
+    if t == "start" and host and room.phase == "lobby" and m.get("mode") == "model":
+        names = [x for x in m.get("subjects", []) if x in MODELS] if isinstance(m.get("subjects"), list) else list(MODELS)
+        try:
+            lv = max(1, min(LEVELS, int(m.get("level", 1))))
+        except (TypeError, ValueError):
+            lv = 1
+        pool = [(sb, md) for sb in names for md in MODELS[sb]]
+        if m.get("fav"):
+            uids = [q.uid for q in room.players.values()]
+            keys = {(sb, c) for sb, c in db.execute(
+                "SELECT DISTINCT subject,question FROM favorites WHERE question LIKE '[모형] %%' AND user_id IN (%s)"
+                % ",".join("?" * len(uids)), uids)}
+            pool = [(sb, md) for sb, md in pool if (sb, "[모형] " + md["name"]) in keys]
+        if not pool:
+            await ws_send(p.w, err_msg("틀린 모형으로 체크된 문제가 없어요." if m.get("fav") else "모형이 없어요."))
+            return
+        random.shuffle(pool)
+        room.mode, room.level = "model", lv
+        room.timer_on = bool(m.get("timer_on"))
+        try:
+            room.timer_secs = max(5, min(600, int(m.get("timer_secs", room.timer_secs))))
+        except (TypeError, ValueError):
+            pass
+        room.deck, room.qi, room.phase, room.sid = [model_item(sb, md, lv) for sb, md in pool], 0, "exam", str(time.time())
+        room.recset = {q.uid for q in room.players.values() if q.rec}
+        room.reset_answers()
+        room.arm()
+    elif t == "start" and host and room.phase == "lobby":
+        room.mode = "card"
         cards = load_cards()
         names = [x for x in m["subjects"] if x in cards] if isinstance(m.get("subjects"), list) else list(cards)
         if m.get("fav"):  # 오답 시험: 방에 있는 사람들이 체크한 문제의 합집합
@@ -412,7 +550,7 @@ async def act(room, p, t, m):
         room.arm()
     elif t == "done" and room.phase == "exam" and not room.revealed():
         p.done = bool(m.get("on"))
-        p.text = str(m.get("text", ""))[:500] if p.done else ""
+        p.text = str(m.get("text", ""))[:4000 if room.deck[room.qi].get("model") else 500] if p.done else ""
     elif t == "next" and host and room.revealed():
         room.qi += 1
         room.reset_answers()
@@ -646,6 +784,7 @@ async def main():
         print(f"관리자 계정을 만들었어요. 아이디: admin / 비밀번호: {pw}")
     sync_cards()
     load_records()
+    load_models()
     port = int(os.environ.get("PORT", 8000))
     server = await asyncio.start_server(handle, "0.0.0.0", port)
     print(f"서버 시작: http://localhost:{port}")

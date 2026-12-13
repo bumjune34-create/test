@@ -138,6 +138,21 @@ body{padding-bottom:96px}
 .recbox{margin-top:16px;padding:14px 16px;background:#e3f7d4;box-shadow:var(--bd)}
 .pastd{margin:6px 4px;background:#fff;box-shadow:var(--bd3);padding:8px 12px}
 .pastd summary{cursor:pointer;font-size:19px}
+.mlist{margin:6px 0}
+.mrow{display:flex;gap:10px;align-items:center;margin:8px 4px}
+.mrow .no{flex:none;width:36px;height:36px;display:grid;place-items:center;background:var(--ink);color:#fff;font-weight:700;font-size:18px}
+.mrow .slot{flex:1;min-height:46px;display:flex;align-items:center;padding:6px 14px;background:#fff;box-shadow:var(--bd3);font-size:20px;font-weight:500}
+.mrow .slot.fill{background:#e8f6dd;font-weight:700}
+.mrow input[type=text]{margin:0;flex:1;width:auto;height:50px}
+.mrow select{flex:1;height:50px;border:0;background:#fff;font:700 20px "Noto Sans KR",sans-serif;color:var(--ink);padding:0 12px;box-shadow:var(--bd),inset 4px 4px 0 #e8e0cc}
+.m5 textarea{height:84px;margin:6px 0 0;width:100%}
+.m5 input[type=text]{width:100%}
+.mans{margin:6px 0;font-size:18px;line-height:1.4}
+.mans .dd,.msteps .dd{font-size:15px;font-weight:500;color:#5b4a3a}
+.mk{font-weight:700;margin-left:4px}.mk.ok{color:#1d6b2e}.mk.no{color:#c9433a}
+.sc{font-weight:700;margin-bottom:4px;color:#2e6b8a}
+.msteps{margin:6px 0 0 24px;padding:0}.msteps li{margin:6px 0;font-size:19px}
+.tog:disabled{opacity:.35;cursor:default}
 </style>
 </head>
 <body>
@@ -211,6 +226,35 @@ function saveRecord(f){
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(out,null,2)],{type:"application/json"}));
   a.download=`record_${f.user}_${date}_${hm}.json`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
 }
+let msubjSel=null,mans=null,mfocus=null;
+const LV=["","순서 연결","빈칸 채우기","첫 글자 힌트","순서대로 쓰기","단계+활동 쓰기"];
+const LVD=["","모형 이름을 보고, 섞인 단계 카드를 1단계부터 순서대로 눌러 연결해요. (클릭만)","단계 이름 중 비어 있는 칸을 보기에서 골라 채워요. (클릭만)","첫 글자만 보고 단계 이름을 직접 적어요.","힌트 없이 단계 이름을 처음부터 끝까지 순서대로 적어요.","단계 이름과 각 단계의 핵심 활동까지 적어요. 공개 후 정답과 비교하며 틀렸거나 모르는 모형을 체크해요."];
+const LVQ=["","단계 카드를 1단계부터 순서대로 눌러 연결하세요","비어 있는 칸을 채우세요","첫 글자를 보고 단계 이름을 적으세요","단계 이름을 순서대로 적으세요","단계 이름과 핵심 활동을 적으세요"];
+const MK=ok=>ok?'<span class="mk ok">✓</span>':'<span class="mk no">✗</span>';
+const mSer=()=>JSON.stringify(mans);
+function mInit(){const q=S.question;if(mans)return;mans=q.level===1?[]:q.level===2?q.pool.map(()=>""):q.level===5?Array.from({length:q.n},()=>({n:"",d:""})):Array(q.n).fill("")}
+function mInput(me){mInit();const q=S.question,dis=me.done?"disabled":"";
+  if(q.level===1){const used=new Set(mans);return `<div style="font-size:19px;margin:6px 0">내 순서</div><div class="mlist">${Array.from({length:q.n},(_,i)=>`<div class="mrow"><span class="no">${i+1}</span><span class="slot ${mans[i]!=null?"fill":""}">${mans[i]!=null?esc(q.chips[mans[i]]):""}</span></div>`).join("")}</div>
+    <div style="font-size:19px;margin:10px 0 6px">단계 카드</div><div class="chips">${q.chips.map((c,i)=>`<button class="tog" data-c="${i}" ${dis||used.has(i)?"disabled":""}>${esc(c)}</button>`).join("")}</div>
+    <div class="row" style="justify-content:flex-start;margin:8px 0 0"><button class="btn nav" id="undo" ${dis}>되돌리기</button><button class="btn nav" id="clr" ${dis}>처음부터</button></div>`}
+  if(q.level===2)return `<div class="mlist">${q.slots.map((s,i)=>{if(s!=null)return `<div class="mrow"><span class="no">${i+1}</span><span class="slot fill">${esc(s)}</span></div>`;const j=q.slots.slice(0,i).filter(x=>x==null).length;
+    return `<div class="mrow"><span class="no">${i+1}</span><select data-j="${j}" ${dis}><option value="">▼ 선택</option>${q.pool.map(o=>`<option value="${esc(o)}" ${mans[j]===o?"selected":""}>${esc(o)}</option>`).join("")}</select></div>`}).join("")}</div>`;
+  if(q.level===5)return `<div class="mlist">${mans.map((v,i)=>`<div class="mrow m5"><span class="no">${i+1}</span><div style="flex:1"><input data-i="${i}" data-f="n" type="text" ${dis} value="${esc(v.n)}" placeholder="단계 이름" autocomplete="off"><textarea data-i="${i}" data-f="d" ${dis} placeholder="핵심 활동">${esc(v.d)}</textarea></div></div>`).join("")}</div>`;
+  return `<div class="mlist">${mans.map((v,i)=>`<div class="mrow"><span class="no">${i+1}</span><input data-i="${i}" type="text" ${dis} value="${esc(v)}" placeholder="${q.level===3?esc(q.hints[i].c+"○".repeat(Math.max(0,q.hints[i].n-1))):(i+1)+"단계"}" autocomplete="off"></div>`).join("")}</div>`}
+function mDraft(){if(S.timer.on){clearTimeout(draftT);draftT=setTimeout(()=>send({t:"draft",text:mSer()}),250)}}
+function bindModel(me){const q=S.question,a=$("#app");
+  if(q.level===1){a.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>{mans.push(+b.dataset.c);mDraft();render()});$("#undo").onclick=()=>{mans.pop();mDraft();render()};$("#clr").onclick=()=>{mans=[];mDraft();render()}}
+  else if(q.level===2)a.querySelectorAll("select[data-j]").forEach(s=>s.onchange=()=>{mans[+s.dataset.j]=s.value;mDraft()});
+  else a.querySelectorAll("[data-i]").forEach(el=>{const st=()=>mfocus={i:+el.dataset.i,f:el.dataset.f||"",p:el.selectionStart};
+    el.oninput=()=>{const i=+el.dataset.i;if(q.level===5)mans[i][el.dataset.f]=el.value;else mans[i]=el.value;st();mDraft()};el.onfocus=st});
+  if(mfocus&&!me.done&&!document.activeElement.closest("#dock")){const el=a.querySelector(`[data-i="${mfocus.i}"]${mfocus.f?`[data-f="${mfocus.f}"]`:""}`);if(el){el.focus();try{el.setSelectionRange(mfocus.p,mfocus.p)}catch(e){}}}}
+function mAns(p){const q=S.question,raw=S.answers[p.id];if(!raw)return "(입력 없음)";let a=[];try{const x=JSON.parse(raw);if(Array.isArray(x))a=x}catch(e){}
+  const g=S.grades[p.id]||[],lv=q.level;let rows;
+  if(lv===1)rows=Array.from({length:q.n},(_,i)=>`${i+1}. ${a[i]!=null&&q.chips[a[i]]!=null?esc(q.chips[a[i]]):"—"} ${MK(g[i])}`);
+  else if(lv===2)rows=q.pool.map((_,j)=>`빈칸 ${j+1}: ${esc(a[j]||"—")} ${MK(g[j])}`);
+  else rows=Array.from({length:q.n},(_,i)=>{const v=a[i],o=v&&typeof v==="object";return `${i+1}. ${esc((o?v.n:v)||"—")} ${MK(g[i])}${o&&v.d?`<div class="dd">${esc(v.d)}</div>`:""}`});
+  return `<div class="sc">${g.filter(Boolean).length} / ${g.length}</div>`+rows.map(r=>`<div class="mans">${r}</div>`).join("")}
+const mCorrect=()=>`<div class="correct"><span class="tag">정답</span><ol class="msteps">${S.model.steps.map(s=>`<li><b>${esc(s.name)}</b>${s.details.length?`<div class="dd">${s.details.map(esc).join(" · ")}</div>`:""}</li>`).join("")}</ol></div>`;
 function render(){
   const a=$("#app");dockShow(!!(U&&S));
   if(!U){
@@ -281,24 +325,30 @@ function render(){
       return p?`<div class="seat" style="background:${COL[i]}"><div class="crown">${p.id===S.host?CROWN:""}</div>${av(p.char,92)}<div class="tt">${esc(tt(p.char))}</div><div class="nm">${esc(p.nick)}${p.rec?" 📝":""}</div>${p.id===S.me?'<span class="me">나</span>':'<span style="height:26px"></span>'}</div>`
       :`<div class="seat empty"><b>+</b><span style="font-size:18px">빈 자리</span></div>`}).join("");
     const sel=(subjSel||S.subjects).filter(x=>S.subjects.includes(x)),total=sel.reduce((n,x)=>n+S.counts[x],0);
+    const isModel=S.mode==="model",mAll=Object.keys(S.msubjects||{}),msel=(msubjSel||mAll).filter(x=>mAll.includes(x));
+    const all=isModel?mAll:S.subjects,cur=isModel?msel:sel,cnt=isModel?msel.reduce((n,x)=>n+S.msubjects[x],0):total;
     a.innerHTML=W("LOBBY",`${HD("대기실",`<button id="lv" class="btn nav">나가기</button>`,`방 코드 <b>${esc(S.code)}</b> · ${S.players.length} / 4명`)}<div class="hr"></div>
     <div class="seats">${seats}</div>
     <label class="chkrow" style="margin:0 0 10px"><input type="checkbox" id="rec" ${me.rec?"checked":""}>📝 내 기록 남기기 <span style="font-weight:500;font-size:16px">(끝나면 내 기록 파일을 내려받을 수 있어요)</span></label>
-    ${isHost?`<div style="font-size:20px;margin-bottom:8px">시험 과목 <span style="font-size:17px;font-weight:500">(여러 개 골라 섞어서 칠 수 있어요)</span></div>
-      <div class="chips" style="margin-bottom:12px">${S.subjects.map(x=>`<button class="tog ${sel.includes(x)?"sel":""}" data-s="${esc(x)}" aria-pressed="${sel.includes(x)}">${esc(x)} <small>${S.counts[x]}</small></button>`).join("")}<button class="btn nav" id="all">${sel.length===S.subjects.length?"전체 해제":"전체 선택"}</button></div>
-      <div class="row"><div style="font-size:20px">선택한 문제 <span style="font-size:26px;color:#c9433a">${total}</span>개를 섞어서 풀어요</div><button class="btn" id="start" ${sel.length?"":"disabled"}>시험 시작</button></div>
+    ${isHost?`<div class="chips" style="margin-bottom:12px"><button class="tog ${isModel?"":"sel"}" data-mode="card">📚 카드 시험 <small>내체표</small></button><button class="tog ${isModel?"sel":""}" data-mode="model">🧩 모형 암기</button></div>
+      <div style="font-size:20px;margin-bottom:8px">시험 과목 <span style="font-size:17px;font-weight:500">(여러 개 골라 섞어서 칠 수 있어요)</span></div>
+      <div class="chips" style="margin-bottom:12px">${all.map(x=>`<button class="tog ${cur.includes(x)?"sel":""}" data-s="${esc(x)}" aria-pressed="${cur.includes(x)}">${esc(x)} <small>${isModel?S.msubjects[x]:S.counts[x]}</small></button>`).join("")}<button class="btn nav" id="all">${cur.length===all.length?"전체 해제":"전체 선택"}</button></div>
+      ${isModel?`<div style="font-size:20px;margin-bottom:8px">단계(레벨)</div><div class="chips" style="margin-bottom:6px">${[1,2,3,4,5].map(n=>`<button class="tog ${S.level===n?"sel":""}" data-lv="${n}">${n}단계 <small>${LV[n]}</small></button>`).join("")}</div><div class="wait" style="font-size:17px;margin:0 4px 12px">${LVD[S.level]}</div>`:""}
+      <div class="row"><div style="font-size:20px">선택한 ${isModel?"모형":"문제"} <span style="font-size:26px;color:#c9433a">${cnt}</span>개를 ${isModel?"랜덤 순서로":"섞어서"} 풀어요</div><button class="btn" id="start" ${cur.length?"":"disabled"}>시험 시작</button></div>
       <div class="tset"><label class="chkrow" style="margin:0"><input type="checkbox" id="ton" ${S.timer.on?"checked":""}>타이머 사용</label><span>문제당</span><input type="number" id="tsec" min="5" max="600" step="5" value="${S.timer.secs}" aria-label="제한 시간(초)"><span>초</span><span class="wait" style="font-size:16px">(시간이 끝나면 자동으로 정답 공개)</span></div>
-      <label class="chkrow" style="margin-top:10px"><input type="checkbox" id="fav" ${favMode?"checked":""}>틀린 문제만 다시 풀기 <span style="font-weight:500">(방 사람들이 체크한 문제)</span></label>${errH()}`
-    :`<div class="tset" style="margin:0 0 10px">⏱ ${S.timer.on?`문제당 <b>${S.timer.secs}</b>초 타이머`:"타이머 없음"}</div><div class="say" style="margin:6px 0 0"><div class="pic">${av(hostP.char,92)}</div><div class="bubble"><span class="tag">${esc(hostP.nick)}</span><div style="font-size:21px">방장이 과목을 정하고 시험을 시작할 때까지 기다려 주세요!</div></div></div>`}`);
+      <label class="chkrow" style="margin-top:10px"><input type="checkbox" id="fav" ${favMode?"checked":""}>${isModel?"틀린 모형만 다시 풀기":"틀린 문제만 다시 풀기"} <span style="font-weight:500">(방 사람들이 체크한 것)</span></label>${errH()}`
+    :`<div class="tset" style="margin:0 0 10px">⏱ ${S.timer.on?`문제당 <b>${S.timer.secs}</b>초 타이머`:"타이머 없음"}${isModel?` · 🧩 모형 암기 <b>${S.level}단계</b> (${LV[S.level]})`:""}</div><div class="say" style="margin:6px 0 0"><div class="pic">${av(hostP.char,92)}</div><div class="bubble"><span class="tag">${esc(hostP.nick)}</span><div style="font-size:21px">방장이 과목을 정하고 시험을 시작할 때까지 기다려 주세요!</div></div></div>`}`);
     $("#lv").onclick=()=>send({t:"leave"});
     $("#rec").onchange=e=>send({t:"rec",on:e.target.checked});
     if(isHost){
-      a.querySelectorAll("[data-s]").forEach(b=>b.onclick=()=>{const x=b.dataset.s;subjSel=sel.includes(x)?sel.filter(y=>y!==x):[...sel,x];render()});
-      $("#all").onclick=()=>{subjSel=sel.length===S.subjects.length?[]:[...S.subjects];render()};
+      a.querySelectorAll("[data-s]").forEach(b=>b.onclick=()=>{const x=b.dataset.s,v=cur.includes(x)?cur.filter(y=>y!==x):[...cur,x];if(isModel)msubjSel=v;else subjSel=v;render()});
+      $("#all").onclick=()=>{const v=cur.length===all.length?[]:[...all];if(isModel)msubjSel=v;else subjSel=v;render()};
+      a.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>send({t:"mode",mode:b.dataset.mode,level:S.level}));
+      a.querySelectorAll("[data-lv]").forEach(b=>b.onclick=()=>send({t:"mode",mode:"model",level:+b.dataset.lv}));
       $("#fav").onchange=e=>favMode=e.target.checked;
       const tcfg=()=>({on:$("#ton").checked,secs:Math.max(5,Math.min(600,parseInt($("#tsec").value)||60))});
       $("#ton").onchange=$("#tsec").onchange=()=>{const c=tcfg();send({t:"timer",on:c.on,secs:c.secs})};
-      $("#start").onclick=()=>{const c=tcfg();send({t:"start",subjects:sel,fav:favMode,timer_on:c.on,timer_secs:c.secs})};
+      $("#start").onclick=()=>{const c=tcfg();send({t:"start",mode:isModel?"model":"card",level:S.level,subjects:cur,fav:favMode,timer_on:c.on,timer_secs:c.secs})};
     }
     return;
   }
@@ -314,18 +364,19 @@ function render(){
     if(isHost)$("#back").onclick=()=>send({t:"back"});
     return;
   }
-  if(S.qi!==lastQ){draft="";lastQ=S.qi}
-  const rev=S.answers, last=S.qi===S.total-1;
+  if(S.qi!==lastQ){draft="";mans=null;mfocus=null;lastQ=S.qi}
+  const isM=S.question.kind==="model",rev=S.answers, last=S.qi===S.total-1;
   const chips=S.players.map(p=>`<span class="chip ${p.done?"done":""}">${av(p.char,34)} ${esc(p.nick)} ${p.done?`<span class="ok">${CHK("#1d6b2e",16)}완료</span>`:"입력 중"}</span>`).join("");
-  const head=`${HD("카드 시험",`<span style="font-size:24px">${S.qi+1} <span style="opacity:.6">/</span> ${S.total}</span>`)}<div class="bar" role="img" aria-label="${S.qi+1} / ${S.total}"><i style="width:${Math.round((S.qi+1)/S.total*100)}%"></i></div>${S.timer.on&&!rev&&S.leftAt!=null?`<div class="timer" id="tm"><span>⏱</span><div class="tb"><i id="tfill"></i></div><b id="tnum"></b></div>`:""}
-    <div class="say"><div class="pic">${av("삐리",92)}</div><div class="bubble"><span class="tag">${esc(S.question.subject)}</span><div class="q">${esc(S.question.text)}</div></div></div>`;
-  a.innerHTML=W(rev?"REVEAL":"EXAM",head+(rev?`<div class="answers">${S.players.map((p,i)=>`<div class="acard" style="background:${COL[i]}"><div class="top">${av(p.char,52)}<div><div class="tt">${esc(tt(p.char))}</div><div class="nm">${esc(p.nick)}</div></div></div><div class="txt">${esc(rev[p.id]||"(입력 없음)")}</div></div>`).join("")}</div>
-    <div class="correct"><span class="tag">정답</span>${esc(S.correct||"(정답이 입력되지 않았어요)")}</div>
+  const head=`${HD(isM?`모형 암기 · ${S.question.level}단계`:"카드 시험",`<span style="font-size:24px">${S.qi+1} <span style="opacity:.6">/</span> ${S.total}</span>`)}<div class="bar" role="img" aria-label="${S.qi+1} / ${S.total}"><i style="width:${Math.round((S.qi+1)/S.total*100)}%"></i></div>${S.timer.on&&!rev&&S.leftAt!=null?`<div class="timer" id="tm"><span>⏱</span><div class="tb"><i id="tfill"></i></div><b id="tnum"></b></div>`:""}
+    <div class="say"><div class="pic">${av("삐리",92)}</div><div class="bubble"><span class="tag">${esc(S.question.subject)}</span><div class="q">${esc(isM?S.question.name:S.question.text)}</div>${isM?`<div style="font-size:18px;margin-top:6px;font-weight:500">${LVQ[S.question.level]}</div>`:""}</div></div>`;
+  a.innerHTML=W(rev?"REVEAL":"EXAM",head+(rev?`<div class="answers">${S.players.map((p,i)=>`<div class="acard" style="background:${COL[i]}"><div class="top">${av(p.char,52)}<div><div class="tt">${esc(tt(p.char))}</div><div class="nm">${esc(p.nick)}</div></div></div><div class="txt">${isM?mAns(p):esc(rev[p.id]||"(입력 없음)")}</div></div>`).join("")}</div>
+    ${isM?mCorrect():`<div class="correct"><span class="tag">정답</span>${esc(S.correct||"(정답이 입력되지 않았어요)")}</div>`}
     <div class="row" style="margin-top:18px">${S.my?`<label class="chkrow"><input type="checkbox" class="wrong" id="wr" ${S.my.fav?"checked":""}>틀렸거나 모르겠어요 <span style="font-size:16px;font-weight:500">(오답 목록에 저장)</span></label>`:"<span></span>"}
     ${isHost?`<button class="btn" id="next">${last?"시험 끝내기":"다음 문제"}</button>`:`<span class="wait">방장이 다음 문제로 넘길 때까지 기다려 주세요.</span>`}</div>`
-  :`<label for="ans" style="margin-top:0">내 답안</label><textarea id="ans" ${me.done?"disabled":""}>${esc(draft)}</textarea>
+  :`${isM?mInput(me):`<label for="ans" style="margin-top:0">내 답안</label><textarea id="ans" ${me.done?"disabled":""}>${esc(draft)}</textarea>`}
     <div class="row" style="margin-top:14px;justify-content:flex-start"><button class="btn ${me.done?"on":""}" id="done">${me.done?"입력완료 취소":"입력완료"}</button><span class="chips">${chips}</span></div>`));
   if(rev){if(S.my)$("#wr").onchange=e=>send({t:"mark",id:S.my.id,wrong:e.target.checked});isHost&&($("#next").onclick=()=>send({t:"next"}));return}
+  if(isM){bindModel(me);$("#done").onclick=()=>send({t:"done",on:!me.done,text:mSer()});tick();return}
   const ta=$("#ans");ta.oninput=()=>{draft=ta.value;if(S.timer.on){clearTimeout(draftT);draftT=setTimeout(()=>send({t:"draft",text:draft}),250)}};tick();
   if(!me.done&&!document.activeElement.closest("#dock")){ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length)}
   $("#done").onclick=()=>{draft=ta.value;send({t:"done",on:!me.done,text:draft})};
