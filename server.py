@@ -434,6 +434,8 @@ def view(room, me):
          "subjects": [s for s, c in cards.items() if c], "counts": {s: len(c) for s, c in cards.items() if c}}
     d["timer"] = {"on": room.timer_on, "secs": room.timer_secs}
     d["mode"], d["level"], d["msubjects"] = room.mode, room.level, {s: len(v) for s, v in MODELS.items()}
+    if room.phase == "lobby":
+        d["mlist"] = {s: [x["name"] for x in v] for s, v in MODELS.items()}
     if room.phase == "exam":
         if room.timer_on and not room.revealed():
             d["left"] = max(0.0, room.deadline - time.time())
@@ -613,6 +615,9 @@ async def act(room, p, t, m):
         except (TypeError, ValueError):
             lv = 1
         pool = [(sb, md) for sb in names for md in MODELS[sb]]
+        if isinstance(m.get("models"), list):  # 방장이 고른 모형만 (이미 외운 모형은 뺄 수 있음)
+            ok = {x for x in m["models"] if isinstance(x, str)}
+            pool = [(sb, md) for sb, md in pool if sb + "|" + md["name"] in ok]
         if m.get("fav"):
             uids = [q.uid for q in room.players.values()]
             keys = {(sb, c) for sb, c in db.execute(
@@ -620,7 +625,7 @@ async def act(room, p, t, m):
                 % ",".join("?" * len(uids)), uids)}
             pool = [(sb, md) for sb, md in pool if (sb, "[모형] " + md["name"]) in keys]
         if not pool:
-            await ws_send(p.w, err_msg("틀린 모형으로 체크된 문제가 없어요." if m.get("fav") else "모형이 없어요."))
+            await ws_send(p.w, err_msg("틀린 모형으로 체크된 문제가 없어요." if m.get("fav") else "고른 모형이 없어요. 시험 볼 모형을 하나 이상 켜 주세요."))
             return
         random.shuffle(pool)
         room.mode, room.level = "model", lv
