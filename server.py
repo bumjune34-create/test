@@ -8,7 +8,8 @@
 그 파일을 GitHub에 올리면 인터넷 서버에도 반영됩니다. (메모장으로 직접 고쳐도 됩니다.)
 답안 기록은 DATA_DIR(기본: 이 폴더)의 exam.db(SQLite)의 answers 표에 쌓입니다.
 """
-import asyncio, base64, hashlib, hmac, json, os, random, re, secrets, sqlite3, struct, time
+import asyncio, base64, hashlib, hmac, html, json, os, random, re, secrets, sqlite3, struct, time, unicodedata
+from html.parser import HTMLParser
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -211,6 +212,102 @@ def correct_text(q):
                       for i, x in enumerate(q["model"]["steps"]))
 
 
+def card_grade(correct, text):
+    """내체표 채점: 정답과 내 답을 '/' 또는 줄바꿈으로 나눠, 띄어쓰기·순서와 상관없이 글자가 같은지 비교한다."""
+    cut = lambda t: [x.strip() for x in re.split(r"[/\n]+", str(t or "")) if x.strip()]
+    key = lambda x: re.sub(r"\s+", "", unicodedata.normalize("NFC", x)).lower()
+    right = cut(correct)
+    if not right:
+        return None
+    pool = {}
+    for x in right:
+        pool[key(x)] = pool.get(key(x), 0) + 1
+    parts, ok = [], 0
+    for x in cut(text):
+        k = key(x)
+        hit = pool.get(k, 0) > 0
+        if hit:
+            pool[k] -= 1
+            ok += 1
+        parts.append({"t": x, "ok": hit})
+    missing = [x for x in right if pool.get(key(x), 0) > 0 and not pool.__setitem__(key(x), pool[key(x)] - 1)]
+    return {"parts": parts, "missing": missing, "ok": ok, "n": len(right)}
+
+
+_OKTAG = {"p", "div", "br", "b", "strong", "i", "em", "u", "s", "strike", "span", "table", "tbody", "thead", "tr", "td", "th",
+          "colgroup", "col", "ul", "ol", "li", "h1", "h2", "h3", "sub", "sup", "hr"}
+_OKCSS = {"font-size", "color", "background-color", "background", "text-align", "font-weight", "font-style", "text-decoration",
+          "width", "height", "vertical-align", "line-height", "font-family", "text-indent", "padding", "border", "margin-left"}
+_VOID = {"br", "col", "hr"}
+
+
+class _San(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.out, self.stack, self.skip = [], [], 0
+
+    @staticmethod
+    def css(v):
+        keep = []
+        for part in str(v).split(";"):
+            if ":" not in part:
+                continue
+            k, val = part.split(":", 1)
+            k, val = k.strip().lower(), val.strip()
+            if k in _OKCSS and re.fullmatch(r"[#\w\s%.,()\-가-힣\"']{1,80}", val) and "url" not in val.lower() and "expression" not in val.lower():
+                keep.append(f"{k}:{val}")
+        return ";".join(keep)
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("script", "style"):
+            self.skip += 1
+            return
+        if tag not in _OKTAG or self.skip:
+            return
+        at = ""
+        for k, v in attrs:
+            v = v or ""
+            if k in ("colspan", "rowspan") and re.fullmatch(r"\d{1,2}", v) and tag in ("td", "th"):
+                at += f' {k}="{v}"'
+            elif k == "style":
+                c = self.css(v)
+                if c:
+                    at += f' style="{html.escape(c, quote=True)}"'
+        self.out.append(f"<{tag}{at}>")
+        if tag not in _VOID:
+            self.stack.append(tag)
+
+    def handle_endtag(self, tag):
+        if tag in ("script", "style"):
+            self.skip = max(0, self.skip - 1)
+            return
+        if tag in self.stack and not self.skip:
+            while self.stack:
+                t = self.stack.pop()
+                self.out.append(f"</{t}>")
+                if t == tag:
+                    break
+
+    def handle_data(self, data):
+        if not self.skip:
+            self.out.append(html.escape(data))
+
+    def close_all(self):
+        while self.stack:
+            self.out.append(f"</{self.stack.pop()}>")
+
+
+def clean_html(text):
+    p = _San()
+    try:
+        p.feed(str(text)[:400000])
+        p.close()
+    except Exception:
+        return ""
+    p.close_all()
+    return "".join(p.out)[:300000]
+
+
 def sha(s):
     return hashlib.sha256(s.encode()).hexdigest()
 
@@ -350,7 +447,7 @@ class Room:
         self.phase, self.deck, self.qi, self.logged, self.sid = "lobby", [], 0, False, ""
         self.timer_on, self.timer_secs, self.deadline, self.task = False, 60, 0.0, None
         self.chat = []
-        self.mode, self.level = "card", 1
+        self.mode, self.level, self.fprompt = "card", 1, ""
         self.recset = set()
         self.sig = None
 
@@ -413,7 +510,7 @@ async def expire(room, qi, sid):
     if room.phase == "exam" and room.qi == qi and room.sid == sid and not room.revealed():
         for p in room.players.values():
             if not p.done:
-                p.done, p.text = True, p.draft
+                p.done, p.text = True, (clean_html(p.draft) if room.deck[room.qi].get("free") else p.draft)
         await broadcast(room)
 
 
@@ -433,6 +530,7 @@ def view(room, me):
          "players": [{"id": p.id, "nick": p.nick, "char": p.char, "done": p.done, "rec": p.rec} for p in room.players.values()],
          "subjects": [s for s, c in cards.items() if c], "counts": {s: len(c) for s, c in cards.items() if c}}
     d["timer"] = {"on": room.timer_on, "secs": room.timer_secs}
+    d["fprompt"] = room.fprompt
     d["mode"], d["level"], d["msubjects"] = room.mode, room.level, {s: len(v) for s, v in MODELS.items()}
     if room.phase == "lobby":
         d["mlist"] = {s: [x["name"] for x in v] for s, v in MODELS.items()}
@@ -456,7 +554,8 @@ def view(room, me):
                 d["model"] = {"level": q["level"], "steps": q["model"]["steps"]}
                 if q["level"] in (2, 3):
                     d["model"]["blanks"] = [x for x, _ in q["blanks"]]
-                d["grades"] = {p.id: grade(q, p.text) for p in room.players.values()}
+            elif not q.get("free"):
+                d["cgrades"] = {p.id: card_grade(d["correct"], p.text) for p in room.players.values()}
     if room.phase == "end":
         ur = user_row(me.uid)
         d["record"] = {"on": me.uid in room.recset, "user": ur["username"] if ur else "", "sid": room.sid, "room": room.code,
@@ -488,7 +587,7 @@ async def ws_recv(r, w):
             n = struct.unpack(">H", await r.readexactly(2))[0]
         elif n == 127:
             n = struct.unpack(">Q", await r.readexactly(8))[0]
-        if n > 65536:
+        if n > 600000:
             return None
         mask = await r.readexactly(4)
         data = bytes(c ^ mask[i % 4] for i, c in enumerate(await r.readexactly(n)))
@@ -504,11 +603,12 @@ async def broadcast(room):
     if room.revealed() and not room.logged:
         room.logged = True
         q = room.deck[room.qi]
-        mdl = bool(q.get("model"))
-        db.executemany("INSERT INTO answers(ts,room,nick,subject,question,answer,user_id,sid,correct) VALUES(?,?,?,?,?,?,?,?,?)",
-                       [(time.time(), room.code, p.nick, q["subject"], q["text"], readable(q, p.text) if mdl else p.text,
-                         p.uid, room.sid, correct_text(q) if mdl else None) for p in room.players.values()])
-        db.commit()
+        if not q.get("free"):  # 자유 모드 종이는 서버에 저장하지 않는다 (각자 내려받기)
+            mdl = bool(q.get("model"))
+            db.executemany("INSERT INTO answers(ts,room,nick,subject,question,answer,user_id,sid,correct) VALUES(?,?,?,?,?,?,?,?,?)",
+                           [(time.time(), room.code, p.nick, q["subject"], q["text"], readable(q, p.text) if mdl else p.text,
+                             p.uid, room.sid, correct_text(q) if mdl else None) for p in room.players.values()])
+            db.commit()
     for p in list(room.players.values()):
         try:
             await ws_send(p.w, json.dumps(view(room, p), ensure_ascii=False))
@@ -555,7 +655,8 @@ REACTS = 8
 async def act(room, p, t, m):
     host = room.host == p.id
     if t == "draft":  # 쓰는 중인 내용 (타이머가 끝났을 때 그대로 제출하기 위해)
-        p.draft = str(m.get("text", ""))[:4000]
+        fr = room.phase == "exam" and room.deck[room.qi].get("free")
+        p.draft = str(m.get("text", ""))[:400000 if fr else 4000]
         return
     if t == "chat":
         text = str(m.get("text", "")).strip()[:200]
@@ -595,20 +696,35 @@ async def act(room, p, t, m):
     if t == "timer" and host and room.phase == "lobby":
         room.timer_on = bool(m.get("on"))
         try:
-            room.timer_secs = max(5, min(600, int(m.get("secs", 60))))
+            room.timer_secs = max(5, min(3600, int(m.get("secs", 60))))
         except (TypeError, ValueError):
             pass
         await broadcast(room)
         return
     if t == "mode" and host and room.phase == "lobby":
-        room.mode = "model" if m.get("mode") == "model" else "card"
+        room.mode = m.get("mode") if m.get("mode") in ("model", "free") else "card"
+        if "prompt" in m:
+            room.fprompt = str(m.get("prompt", ""))[:300]
         try:
             room.level = max(1, min(LEVELS, int(m.get("level", room.level))))
         except (TypeError, ValueError):
             pass
         await broadcast(room)
         return
-    if t == "start" and host and room.phase == "lobby" and m.get("mode") == "model":
+    if t == "start" and host and room.phase == "lobby" and m.get("mode") == "free":
+        room.mode, room.fprompt = "free", str(m.get("prompt", room.fprompt))[:300]
+        room.timer_on = bool(m.get("timer_on"))
+        try:
+            room.timer_secs = max(5, min(3600, int(m.get("timer_secs", room.timer_secs))))
+        except (TypeError, ValueError):
+            pass
+        ttl = room.fprompt.strip() or "백지에 자유롭게 적어 보세요"
+        room.deck = [{"subject": "자유 모드", "text": ttl, "free": True, "pub": {"kind": "free", "subject": "자유 모드", "text": ttl}}]
+        room.qi, room.phase, room.sid = 0, "exam", str(time.time())
+        room.recset = set()
+        room.reset_answers()
+        room.arm()
+    elif t == "start" and host and room.phase == "lobby" and m.get("mode") == "model":
         names = [x for x in m.get("subjects", []) if x in MODELS] if isinstance(m.get("subjects"), list) else list(MODELS)
         try:
             lv = max(1, min(LEVELS, int(m.get("level", 1))))
@@ -631,7 +747,7 @@ async def act(room, p, t, m):
         room.mode, room.level = "model", lv
         room.timer_on = bool(m.get("timer_on"))
         try:
-            room.timer_secs = max(5, min(600, int(m.get("timer_secs", room.timer_secs))))
+            room.timer_secs = max(5, min(3600, int(m.get("timer_secs", room.timer_secs))))
         except (TypeError, ValueError):
             pass
         room.deck, room.qi, room.phase, room.sid = [model_item(sb, md, lv) for sb, md in pool], 0, "exam", str(time.time())
@@ -655,7 +771,7 @@ async def act(room, p, t, m):
         random.shuffle(deck)
         room.timer_on = bool(m.get("timer_on"))
         try:
-            room.timer_secs = max(5, min(600, int(m.get("timer_secs", room.timer_secs))))
+            room.timer_secs = max(5, min(3600, int(m.get("timer_secs", room.timer_secs))))
         except (TypeError, ValueError):
             pass
         room.deck, room.qi, room.phase, room.sid = deck, 0, "exam", str(time.time())
@@ -664,7 +780,9 @@ async def act(room, p, t, m):
         room.arm()
     elif t == "done" and room.phase == "exam" and not room.revealed():
         p.done = bool(m.get("on"))
-        p.text = str(m.get("text", ""))[:4000 if room.deck[room.qi].get("model") else 500] if p.done else ""
+        cq = room.deck[room.qi]
+        p.text = (clean_html(m.get("text", "")) if cq.get("free") else
+                  str(m.get("text", ""))[:4000 if cq.get("model") else 500]) if p.done else ""
     elif t == "next" and host and room.revealed():
         room.qi += 1
         room.reset_answers()
