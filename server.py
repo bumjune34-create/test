@@ -215,7 +215,7 @@ def correct_text(q):
 def card_grade(correct, text):
     """내체표 채점: 정답과 내 답을 '/' 또는 줄바꿈으로 나눠, 띄어쓰기·순서와 상관없이 글자가 같은지 비교한다."""
     cut = lambda t: [x.strip() for x in re.split(r"[/\n]+", str(t or "")) if x.strip()]
-    key = lambda x: re.sub(r"\s+", "", unicodedata.normalize("NFC", x)).lower()
+    key = lambda x: re.sub(r"[\s·ㆍ,.、]+", "", unicodedata.normalize("NFC", x)).lower()
     right = cut(correct)
     if not right:
         return None
@@ -355,6 +355,16 @@ def sync_cards():
             an = "" if isinstance(c, str) else str(c.get("answer", "")).strip()
             if t:
                 db.execute("INSERT INTO cards(subject,text,answer) VALUES(?,?,?)", (sb, t, an))
+    pf = HERE / "cards_patch.json"  # 정답만 덮어쓰는 보조 파일: {과목: {문제: 정답}} (cards.json 은 건드리지 않아도 돼요)
+    if pf.exists():
+        try:
+            for sb, qs in json.loads(pf.read_text("utf-8")).items():
+                db.execute("INSERT OR IGNORE INTO subjects VALUES(?)", (sb,))
+                for t, an in qs.items():
+                    if db.execute("UPDATE cards SET answer=? WHERE subject=? AND text=?", (an, sb, t)).rowcount == 0:
+                        db.execute("INSERT INTO cards(subject,text,answer) VALUES(?,?,?)", (sb, t, an))
+        except (ValueError, OSError):
+            pass
     db.commit()
 
 
@@ -755,7 +765,7 @@ async def join(m, w, user):
     return p, room
 
 
-REACTS = 8
+REACTS = 7
 
 
 async def act(room, p, t, m):
