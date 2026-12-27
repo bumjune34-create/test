@@ -448,6 +448,7 @@ class Room:
         self.timer_on, self.timer_secs, self.deadline, self.task = False, 60, 0.0, None
         self.chat = []
         self.mode, self.level, self.fprompt = "card", 1, ""
+        self.study, self.brief, self.ready = False, {}, set()
         self.recset = set()
         self.sig = None
 
@@ -467,6 +468,105 @@ class Room:
         self.logged = False
         for p in self.players.values():
             p.done, p.text, p.draft = False, "", ""
+
+
+BRIEF = {"table": {}, "users": {}}
+
+
+def load_briefing():
+    """briefing.json(최근 기록의 오답 + 교육과정표)을 읽는다. 이 파일은 기록 파일을 받아서 make_briefing.py 로 만들어요."""
+    global BRIEF
+    f = HERE / "briefing.json"
+    try:
+        BRIEF = json.loads(f.read_text("utf-8")) if f.exists() else BRIEF
+        print(f"브리핑 파일: 사용자 {len(BRIEF.get('users', {}))}명")
+    except (OSError, ValueError):
+        print("briefing.json 을 읽지 못했어요.")
+
+
+def _nz(t):
+    return re.sub(r"[\s·,，]+", "", str(t)).lower()
+
+
+def brief_for(username):
+    """'정기 스터디' 영상 자료. 가장 최근 시험의 오답이 중심이고, 누적 기록(연속·반복·만성 오답)을 덧붙인다."""
+    u = BRIEF.get("users", {}).get(str(username).lower())
+    ss = sorted((u or {}).get("sessions", []), key=lambda s: s.get("started", ""))
+    if not ss or not ss[-1].get("wrong"):
+        return None
+    last = ss[-1]
+    hist = {}  # (과목,문제) -> 시험별 결과(오래된 순): None=안 나옴, 문자열=틀린 답, ""=맞힘
+    for k, s in enumerate(ss):
+        for w in s.get("wrong", []):
+            hist.setdefault((w["subject"], w["question"]), [None] * len(ss))[k] = w.get("answer", "") or "(못 씀)"
+        for sb, q in s.get("ok", []):
+            hist.setdefault((sb, q), [None] * len(ss))[k] = ""
+    def stat(key):
+        h = hist[key]
+        wr = [a for a in h if a]
+        streak = 0
+        for a in reversed(h):
+            if a:
+                streak += 1
+            else:
+                break
+        last_a = h[-1] or ""
+        same = sum(1 for a in h[:-1] if a and last_a and _nz(a) == _nz(last_a))
+        return {"times": len(wr), "asked": sum(1 for a in h if a is not None), "streak": streak, "same": same,
+                "prev": [a for a in h[:-1] if a][-3:]}
+    wrong = {(w["subject"], w["question"]): w for w in last["wrong"]}
+    chronic = []  # 이번엔 맞혔(거나 안 나왔)지만 예전에 자꾸 틀린 것
+    for key, h in hist.items():
+        if key in wrong:
+            continue
+        st = stat(key)
+        if st["times"] >= 2:
+            chronic.append((st["times"], key, st))
+    chronic.sort(key=lambda x: -x[0])
+    chronic = chronic[:3]
+    subs = []
+    for key in list(wrong) + [c[1] for c in chronic]:
+        if key[0] not in subs:
+            subs.append(key[0])
+    cells, seen = [], set()
+    for sb in subs:
+        for q, c in BRIEF.get("table", {}).get(sb, {}).items():
+            seen.add((sb, q))
+            w = wrong.get((sb, q))
+            cell = {"subject": sb, "question": q, "correct": c, "answer": w["answer"] if w else "", "wrong": bool(w)}
+            if (sb, q) in hist and (w or any(c2[1] == (sb, q) for c2 in chronic)):
+                cell.update(stat((sb, q)))
+            cells.append(cell)
+    for key, w in wrong.items():  # 표에 없는 문제도 빠뜨리지 않는다
+        if key not in seen:
+            cells.append({"subject": key[0], "question": key[1], "correct": w.get("correct", ""), "answer": w["answer"],
+                          "wrong": True, **stat(key)})
+    for c in cells:
+        if any(ch[1] == (c["subject"], c["question"]) for ch in chronic):
+            c["chronic"] = True
+    return {"nick": (u or {}).get("nick", ""), "date": last.get("date", ""), "started": last.get("started", ""),
+            "total": last.get("total", len(last["wrong"])), "sessions": len(ss), "cells": cells}
+
+
+def room_begin(room):
+    """시험 시작: '정기 스터디'면 먼저 꾸지람 영상을 한 번 보여 주고, 모두가 다 볼 때까지 기다렸다가 같이 시작한다."""
+    room.brief, room.ready = {}, set()
+    if room.study:
+        for p in room.players.values():
+            u = user_row(p.uid)
+            b = brief_for(u["username"]) if u else None
+            if b:
+                room.brief[p.id] = b
+            else:
+                room.ready.add(p.id)  # 틀린 기록이 없는 사람은 볼 게 없으니 바로 '다 봤음'
+    if room.study and not all(x in room.ready for x in room.players):
+        room.phase = "scold"
+        if room.task:
+            room.task.cancel()
+            room.task = None
+    else:
+        room.phase = "exam"
+        room.arm()
 
 
 rooms = {}
@@ -531,9 +631,15 @@ def view(room, me):
          "subjects": [s for s, c in cards.items() if c], "counts": {s: len(c) for s, c in cards.items() if c}}
     d["timer"] = {"on": room.timer_on, "secs": room.timer_secs}
     d["fprompt"] = room.fprompt
+    ur_ = user_row(me.uid)
+    d["admin"] = bool(ur_ and ur_["admin"])
     d["mode"], d["level"], d["msubjects"] = room.mode, room.level, {s: len(v) for s, v in MODELS.items()}
     if room.phase == "lobby":
         d["mlist"] = {s: [x["name"] for x in v] for s, v in MODELS.items()}
+    if room.phase == "scold":
+        d["brief"] = getattr(room, "brief", {}).get(me.id)
+        d["ready"] = list(getattr(room, "ready", ()))
+        d["briefid"] = room.sid
     if room.phase == "exam":
         if room.timer_on and not room.revealed():
             d["left"] = max(0.0, room.deadline - time.time())
@@ -721,6 +827,7 @@ async def act(room, p, t, m):
         ttl = room.fprompt.strip() or "백지에 자유롭게 적어 보세요"
         room.deck = [{"subject": "자유 모드", "text": ttl, "free": True, "pub": {"kind": "free", "subject": "자유 모드", "text": ttl}}]
         room.qi, room.phase, room.sid = 0, "exam", str(time.time())
+        room.study = False
         room.recset = set()
         room.reset_answers()
         room.arm()
@@ -753,7 +860,8 @@ async def act(room, p, t, m):
         room.deck, room.qi, room.phase, room.sid = [model_item(sb, md, lv) for sb, md in pool], 0, "exam", str(time.time())
         room.recset = {q.uid for q in room.players.values() if q.rec}
         room.reset_answers()
-        room.arm()
+        room.study = bool(m.get("study")) and bool((user_row(p.uid) or {}).get("admin"))
+        room_begin(room)
     elif t == "start" and host and room.phase == "lobby":
         room.mode = "card"
         cards = load_cards()
@@ -777,6 +885,15 @@ async def act(room, p, t, m):
         room.deck, room.qi, room.phase, room.sid = deck, 0, "exam", str(time.time())
         room.recset = {q.uid for q in room.players.values() if q.rec}
         room.reset_answers()
+        room.study = bool(m.get("study")) and bool((user_row(p.uid) or {}).get("admin"))
+        room_begin(room)
+    elif t == "ready" and room.phase == "scold":
+        room.ready.add(p.id)
+        if all(x in room.ready for x in room.players):
+            room.phase = "exam"
+            room.arm()
+    elif t == "skip" and host and room.phase == "scold":
+        room.phase = "exam"
         room.arm()
     elif t == "done" and room.phase == "exam" and not room.revealed():
         p.done = bool(m.get("on"))
@@ -819,6 +936,9 @@ async def leave(room, p):
         return
     if room.host == p.id:
         room.host = next(iter(room.players))
+    if room.phase == "scold" and all(x in room.ready for x in room.players):
+        room.phase = "exam"
+        room.arm()
     await broadcast(room)
 
 
@@ -1025,6 +1145,7 @@ async def main():
         print(f"관리자 계정을 만들었어요. 아이디: admin / 비밀번호: {pw}")
     sync_cards()
     load_records()
+    load_briefing()
     load_models()
     port = int(os.environ.get("PORT", 8000))
     server = await asyncio.start_server(handle, "0.0.0.0", port)
