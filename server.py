@@ -460,6 +460,7 @@ class Room:
         self.mode, self.level, self.fprompt = "card", 1, ""
         self.study, self.brief, self.ready = False, {}, set()
         self.recset = set()
+        self.loop, self.stopv = False, {}  # 무한 루프 모드: 문제별로 '그만풀기'를 체크한 사람들
         self.sig = None
 
     def arm(self):
@@ -641,6 +642,7 @@ def view(room, me):
          "subjects": [s for s, c in cards.items() if c], "counts": {s: len(c) for s, c in cards.items() if c}}
     d["timer"] = {"on": room.timer_on, "secs": room.timer_secs}
     d["fprompt"] = room.fprompt
+    d["loop"] = room.loop
     ur_ = user_row(me.uid)
     d["admin"] = bool(ur_ and ur_["admin"])
     d["mode"], d["level"], d["msubjects"] = room.mode, room.level, {s: len(v) for s, v in MODELS.items()}
@@ -655,6 +657,9 @@ def view(room, me):
             d["left"] = max(0.0, room.deadline - time.time())
         cur = room.deck[room.qi]
         d.update(qi=room.qi, total=len(room.deck), question=cur.get("pub", cur))
+        if room.loop:
+            vs = room.stopv.get((cur["subject"], cur["text"]), set())
+            d["stop"] = {"me": me.id in vs, "n": sum(1 for x in room.players if x in vs), "all": len(room.players)}
         if room.revealed():
             d["answers"] = {p.id: p.text for p in room.players.values()}
             q = room.deck[room.qi]  # 지금 문제에 대한 내 기록(풀면서 틀린 문제 체크용)
@@ -838,6 +843,7 @@ async def act(room, p, t, m):
         room.deck = [{"subject": "자유 모드", "text": ttl, "free": True, "pub": {"kind": "free", "subject": "자유 모드", "text": ttl}}]
         room.qi, room.phase, room.sid = 0, "exam", str(time.time())
         room.study = False
+        room.loop, room.stopv = False, {}
         room.recset = set()
         room.reset_answers()
         room.arm()
@@ -871,6 +877,7 @@ async def act(room, p, t, m):
         room.recset = {q.uid for q in room.players.values() if q.rec}
         room.reset_answers()
         room.study = bool(m.get("study")) and bool((user_row(p.uid) or {}).get("admin"))
+        room.loop, room.stopv = bool(m.get("loop")), {}
         room_begin(room)
     elif t == "start" and host and room.phase == "lobby":
         room.mode = "card"
@@ -896,6 +903,7 @@ async def act(room, p, t, m):
         room.recset = {q.uid for q in room.players.values() if q.rec}
         room.reset_answers()
         room.study = bool(m.get("study")) and bool((user_row(p.uid) or {}).get("admin"))
+        room.loop, room.stopv = bool(m.get("loop")), {}
         room_begin(room)
     elif t == "ready" and room.phase == "scold":
         room.ready.add(p.id)
@@ -910,11 +918,28 @@ async def act(room, p, t, m):
         cq = room.deck[room.qi]
         p.text = (clean_html(m.get("text", "")) if cq.get("free") else
                   str(m.get("text", ""))[:4000 if cq.get("model") else 500]) if p.done else ""
+    elif t == "stop" and room.loop and room.revealed():  # 무한 루프: 이 문제 '그만풀기' 체크/해제
+        cq = room.deck[room.qi]
+        vs = room.stopv.setdefault((cq["subject"], cq["text"]), set())
+        vs.add(p.id) if m.get("on") else vs.discard(p.id)
     elif t == "next" and host and room.revealed():
-        room.qi += 1
+        if room.loop:
+            cq = room.deck[room.qi]
+            vs = room.stopv.get((cq["subject"], cq["text"]), set())
+            if all(x in vs for x in room.players):  # 모두가 그만풀기 → 이 문제는 덱에서 뺀다
+                room.deck.pop(room.qi)
+            else:
+                room.qi += 1
+            if room.deck and room.qi >= len(room.deck):
+                room.qi = 0
+                random.shuffle(room.deck)  # 한 바퀴 돌았으면 다시 섞어서 반복
+            if not room.deck:
+                room.phase = "end"
+        else:
+            room.qi += 1
+            if room.qi >= len(room.deck):
+                room.phase = "end"
         room.reset_answers()
-        if room.qi >= len(room.deck):
-            room.phase = "end"
         room.arm()
     elif t == "mark" and (room.phase == "end" or room.revealed()):
         row = db.execute("SELECT subject,question FROM answers WHERE rowid=? AND user_id=? AND sid=?",
