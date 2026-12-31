@@ -426,7 +426,7 @@ function render(){
     if(isHost)$("#back").onclick=()=>send({t:"back"});
     return;
   }
-  if(S.qi!==lastQ){draft="";mans=null;mfocus=null;lastQ=S.qi;FE=null;fview=null}
+  if(S.seq!==lastQ){draft="";mans=null;mfocus=null;lastQ=S.seq;FE=null;fview=null}
   const isM=S.question.kind==="model",isF=S.question.kind==="free",rev=S.answers, last=S.qi===S.total-1;
   const chips=S.players.map(p=>`<span class="chip ${p.done?"done":""}">${av(p.char,34)} ${esc(p.nick)} ${p.done?`<span class="ok">${CHK("#1d6b2e",16)}완료</span>`:"입력 중"}</span>`).join("");
   const head=`${HD(isM?`모형 암기 · ${S.question.level}단계`:isF?"자유 모드":"카드 시험",`<button id="lvx" class="btn nav" style="margin-right:12px">나가기</button><span style="font-size:24px">${S.loop?`🔁 남은 문제 ${S.total}개`:`${S.qi+1} <span style="opacity:.6">/</span> ${S.total}`}</span>`)}<div class="bar" role="img" aria-label="${S.qi+1} / ${S.total}"><i style="width:${S.loop?100:Math.round((S.qi+1)/S.total*100)}%"></i></div>${S.timer.on&&!rev&&S.leftAt!=null?`<div class="timer" id="tm"><span>⏱</span><div class="tb"><i id="tfill"></i></div><b id="tnum"></b></div>`:""}

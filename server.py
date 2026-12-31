@@ -460,6 +460,7 @@ class Room:
         self.mode, self.level, self.fprompt = "card", 1, ""
         self.study, self.brief, self.ready = False, {}, set()
         self.recset = set()
+        self.seq = 0  # 문제가 바뀔 때마다 1씩 늘어요(클라이언트가 새 문제인지 알아보는 용도)
         self.loop, self.stopv = False, {}  # 무한 루프 모드: 문제별로 '그만풀기'를 체크한 사람들
         self.sig = None
 
@@ -477,6 +478,7 @@ class Room:
 
     def reset_answers(self):
         self.logged = False
+        self.seq += 1
         for p in self.players.values():
             p.done, p.text, p.draft = False, "", ""
 
@@ -643,6 +645,7 @@ def view(room, me):
     d["timer"] = {"on": room.timer_on, "secs": room.timer_secs}
     d["fprompt"] = room.fprompt
     d["loop"] = room.loop
+    d["seq"] = room.seq
     ur_ = user_row(me.uid)
     d["admin"] = bool(ur_ and ur_["admin"])
     d["mode"], d["level"], d["msubjects"] = room.mode, room.level, {s: len(v) for s, v in MODELS.items()}
