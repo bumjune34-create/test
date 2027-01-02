@@ -215,7 +215,7 @@ def correct_text(q):
 def card_grade(correct, text):
     """내체표 채점: 정답과 내 답을 '/' 또는 줄바꿈으로 나눠, 띄어쓰기·순서와 상관없이 글자가 같은지 비교한다."""
     cut = lambda t: [x.strip() for x in re.split(r"[/\n]+", str(t or "")) if x.strip()]
-    key = lambda x: re.sub(r"[\s·ㆍ,.、]+", "", unicodedata.normalize("NFC", x)).lower()
+    key = lambda x: re.sub(r"[\s·ㆍ,.、\-~]+", "", unicodedata.normalize("NFC", x)).lower()
     right = cut(correct)
     if not right:
         return None

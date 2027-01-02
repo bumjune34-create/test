@@ -652,7 +652,7 @@ function hunks(m,c){const A=m.split(/\s+/).filter(Boolean),B=c.split(/\s+/).filt
   for(let i=n-1;i>=0;i--)for(let j=k-1;j>=0;j--)d[i][j]=A[i]===B[j]?d[i+1][j+1]+1:Math.max(d[i+1][j],d[i][j+1]);
   const out=[];let i=0,j=0,a=[],b=[];const fl=()=>{if(a.length||b.length)out.push({a,b});a=[];b=[]};
   while(i<n||j<k){if(i<n&&j<k&&A[i]===B[j]){fl();i++;j++}else if(j<k&&(i>=n||d[i][j+1]>=d[i+1][j])){b.push(B[j++])}else{a.push(A[i++])}}
-  fl();return out}
+  fl();return out.filter(x=>nz(x.a.join(""))!==nz(x.b.join("")))}
 const pfx=(x,y)=>{let p=0;while(p<x.length&&p<y.length&&x[p]===y[p])p++;return p};
 function hunkLine(h){const a=h.a.join(" "),b=h.b.join(" ");
   if(a&&b){const p=pfx(a,b);
@@ -721,7 +721,7 @@ function build(){seenBad.clear();bag=[];RNG=mb32(hash(NICK+"|"+META.started));
   wrongs.forEach((x,i)=>{const a=analyze(x);scenes.push({kind:a.same?"same":"item",item:x,i,same:a.same,lines:script(x,i)})});
   chro.forEach(x=>scenes.push({kind:"chronic",item:x,lines:[sp(`그리고 이거. 이번엔 안 틀렸지만 예전에 ${x.times}번이나 틀린 거 알지 {I}?`),(x.prev&&x.prev.length?`예전에 이렇게 썼었어: ${x.prev.slice(-2).map(p=>Wd(p.replace(/\n+/g," / "))).join(", ")}. `:"")+sp("방심하면 또 틀린다. 정답 눈에 담아 {I}!")]}));
   const cand=scenes.find(s=>s.kind==="same")||scenes.filter(s=>s.item&&s.kind==="item").sort((p,q)=>(q.item.streak||0)-(p.item.streak||0)||(q.item.times||0)-(p.item.times||0))[0]||scenes[scenes.length-1],px=cand.item;
-  scenes.push({kind:"punish",item:px,lines:[`아 못참겠네, ${px.subject} ${px.question}${josa(px.question,"이","가")} 뭐라고? 세 번 써.`]});
+  scenes.push({kind:"punish",item:px,lines:[`아 못참겠네, ${px.question.startsWith(px.subject)?"":px.subject+" "}${px.question}${josa(px.question,"이","가")} 뭐라고? 세 번 써.`]});
   scenes.push({kind:"end",end:true,lines:["…그래, 이제야 좀 기억하겠지. 이번에도 똑같이 틀리면 진짜 가만 안 둔다.","다들 꾸지람 들을 때까지 기다렸다가, 다 같이 시작한다. 준비됐으면 눌러."]})}
 function enter(){const s=scenes[si];q("pg").style.width=Math.round(si/(scenes.length-1)*100)+"%";
   q("hint").textContent=`${si+1} / ${scenes.length}`+(s.kind==="item"||s.kind==="same"?`  ·  ${s.i+1}번째 오답`:"");
