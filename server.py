@@ -326,9 +326,35 @@ def user_row(uid):
     return dict(zip(("id", "username", "nick", "char", "admin"), r)) if r else None
 
 
+STUDY_USER = "20241025"  # 비밀의 문(개인 학습 공간)에 들어갈 수 있는 계정
+
+
+def load_study():
+    """study_data.json: {"영어-1주차": {"sections": {...}, "questions": [...]}}  (사진은 study_img/ 폴더)"""
+    f = HERE / "study_data.json"
+    return json.loads(f.read_text("utf-8")) if f.exists() else {}
+
+
+async def study_img(w, path):
+    """사진은 로그인한 20241025 계정만 볼 수 있다: /study_img/<이름>.jpg?k=<세션 토큰>"""
+    from urllib.parse import parse_qs, urlsplit
+    sp = urlsplit(path)
+    name = sp.path[len("/study_img/"):]
+    tok = (parse_qs(sp.query).get("k") or [""])[0]
+    row = db.execute("SELECT uid FROM sessions WHERE token=? AND ts>?", (sha(tok), time.time() - SESSION_SEC)).fetchone()
+    u = user_row(row[0]) if row else None
+    f = HERE / "study_img" / name
+    if not (u and u["username"] == STUDY_USER and re.fullmatch(r"[A-Za-z0-9_]+\.jpg", name) and f.is_file()):
+        w.write(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        return
+    body = f.read_bytes()
+    w.write(b"HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nCache-Control: private, max-age=3600\r\n"
+            b"Content-Length: %d\r\nConnection: close\r\n\r\n" % len(body) + body)
+
+
 def authed(u):
     return json.dumps({"t": "authed", "token": u["token"], "nick": u["nick"], "char": u["char"],
-                       "admin": bool(u["admin"])}, ensure_ascii=False)
+                       "admin": bool(u["admin"]), "study": u.get("username") == STUDY_USER}, ensure_ascii=False)
 
 
 def err_msg(msg):
@@ -1121,6 +1147,8 @@ async def handle(r, w):
                 body = (HERE / "index.html").read_bytes()
                 w.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"
                         b"Content-Length: %d\r\nConnection: close\r\n\r\n" % len(body) + body)
+            elif path.startswith("/study_img/"):
+                await study_img(w, path)
             else:
                 w.write(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
             await w.drain()
@@ -1150,6 +1178,8 @@ async def handle(r, w):
                         watchers.pop(id(w), None)
                 elif t == "history":
                     await history(w, user, int(m.get("uid") or user["id"]))
+                elif t == "study_get" and user["username"] == STUDY_USER:
+                    await ws_send(w, json.dumps({"t": "study", "data": load_study()}, ensure_ascii=False))
                 elif t == "cards_get" and user["admin"]:
                     await send_cards(w)
                 elif t.startswith("cards_") and user["admin"]:

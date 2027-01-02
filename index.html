@@ -178,6 +178,12 @@ body{padding-bottom:96px}
 .rm.run{opacity:.6;background:#eee}
 .rm .btn{flex:none;padding:8px 16px;font-size:18px}
 .rm .btn:disabled{opacity:.5;cursor:default}
+.qbox{background:#fff;padding:18px 20px;font-size:22px;line-height:1.6;white-space:pre-wrap;box-shadow:var(--bdl)}
+.abox{background:#e6f5e2;margin:14px 4px 0;padding:14px 18px;font-size:21px;box-shadow:0 -4px 0 #4da23e,0 4px 0 #4da23e,-4px 0 0 #4da23e,4px 0 0 #4da23e}
+.srcb{display:inline-flex;align-items:center;cursor:pointer}.srcb.off{opacity:.45;cursor:not-allowed}
+.spop{position:fixed;top:64px;right:14px;z-index:60;width:min(640px,94vw);max-height:84vh;overflow:auto;background:var(--cream);padding:12px 14px 14px;box-shadow:var(--bd),8px 8px 0 rgba(0,0,0,.25)}
+.spop[hidden]{display:none}.spop img{display:block;width:100%;height:auto;margin-top:8px;background:#fff}
+.sph{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:18px}.spw{font-size:16px;font-weight:500;margin-top:2px}
 </style>
 </head>
 <body>
@@ -222,13 +228,14 @@ function connect(first){
   ws.onopen=()=>send(first);
   ws.onmessage=e=>{const m=JSON.parse(e.data);
     if(m.t==="error"){err=m.msg;if(!U)sv("")}
-    else if(m.t==="authed"){U=m;char=CH.includes(m.char)?m.char:CH[0];S=null;chatLog=[];unread=0;err="";sv(m.token);if(m.admin)send({t:"admin_list"})}
+    else if(m.t==="authed"){U=m;char=CH.includes(m.char)?m.char:CH[0];S=null;chatLog=[];unread=0;err="";sv(m.token);ST=null;if(m.admin)send({t:"admin_list"})}
     else if(m.t==="chat"){chatLog.push(m);chatLog=chatLog.slice(-60);if(chatOpen)chatDraw();else{unread++;chatDraw()}return}
     else if(m.t==="recall"){m.list.forEach((f,i)=>setTimeout(()=>saveRecord(f),i*500));return}
     else if(m.t==="rooms"){RL=m.list;drawRooms();return}
     else if(m.t==="chathist"){chatLog=m.list;unread=0;chatDraw();return}
     else if(m.t==="react"){floatReact(m);return}
     else if(m.t==="users"){users=m.list;err=""}
+    else if(m.t==="study"){ST={data:m.data,view:"menu",sel:null,order:"shuffle"};err=""}
     else if(m.t==="history"){H=m;err=""}
     else if(m.t==="cards"){C=m.list;localMode=m.local;err=""}
     else{S=m;if(m.left!=null)S.leftAt=Date.now()+m.left*1000;err=""}
@@ -290,6 +297,80 @@ function mAns(p){const q=S.question,raw=S.answers[p.id];if(!raw)return "(입력 
   else rows=Array.from({length:q.n},(_,i)=>{const v=a[i],o=v&&typeof v==="object";return `${i+1}. ${esc((o?v.n:v)||"—")}${o&&v.d?`<div class="dd">${esc(v.d)}</div>`:""}`});
   return rows.map(r=>`<div class="mans">${r}</div>`).join("")}
 const mCorrect=()=>`<div class="correct"><span class="tag">정답</span>${S.model.blanks?`<div style="margin:6px 0;font-weight:700">${S.model.blanks.map((b,j)=>`빈칸 ${j+1}: ${esc(b)}`).join(" · ")}</div>`:""}<ol class="msteps">${S.model.steps.map(s=>`<li><b>${esc(s.name)}</b>${s.details.length?`<div class="dd">${s.details.map(esc).join(" · ")}</div>`:""}</li>`).join("")}</ol></div>`;
+/* ===== 🚪 비밀의 문: 나의 개인 학습 공간 (20241025 전용) ===== */
+let ST=null,stPin=false,stTm=null;
+const stNotes=()=>{try{return JSON.parse(localStorage.getItem("studyNotes")||"{}")}catch(e){return {}}};
+const stSave=o=>{try{localStorage.setItem("studyNotes",JSON.stringify(o))}catch(e){}};
+const stShuf=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+const DOOR='<svg class="av" width="64" height="64" viewBox="0 0 12 12" shape-rendering="crispEdges" role="img" aria-label="비밀의 문"><path fill="#3b2a20" d="M2 0h8v12H2z"/><path fill="#a8642b" d="M3 1h6v10H3z"/><path fill="#c98a44" d="M3 1h3v10H3z"/><path fill="#7a4418" d="M4 2h1v3H4zM7 2h1v3H7zM4 7h1v3H4zM7 7h1v3H7z"/><path fill="#ffd34d" d="M7 6h1v1H7z"/></svg>';
+const stItem=it=>ST.data[it.sj].questions[it.i];
+function stPop(show){const p=$("#spop");if(!p)return;clearTimeout(stTm);
+  if(show){const it=ST.deck[ST.pos],q=stItem(it),sec=ST.data[it.sj].sections[q.s];
+    p.innerHTML=`<div class="sph"><b>📖 ${esc(sec.topic)}</b><button class="btn nav" id="spx" aria-label="닫기">✕</button></div><div class="spw">${esc(sec.page)}</div><a href="/study_img/${esc(sec.img)}?k=${encodeURIComponent(U.token)}" target="_blank" rel="noopener"><img src="/study_img/${esc(sec.img)}?k=${encodeURIComponent(U.token)}" alt="${esc(sec.topic)} 필기 사진"></a>`;
+    p.hidden=false;$("#spx").onclick=()=>{stPin=false;p.hidden=true}}
+  else if(!stPin)stTm=setTimeout(()=>{p.hidden=true},180)}
+function stNext(redo){
+  const it=ST.deck[ST.pos],q=stItem(it),nt=($("#sn")||{}).value||"",N=stNotes(),k=it.sj+"|"+q.q;
+  if(nt.trim()){N[k]=nt.trim();stSave(N)}
+  if(redo)ST.next.push(it);
+  ST.pos++;ST.rev=false;ST.ans="";stPin=false;
+  if(ST.pos>=ST.deck.length){
+    if(!ST.next.length)ST.view="done";
+    else{ST.view="round";ST.left=ST.next.length}}
+}
+function studyRender(a){
+  const D=ST.data,names=Object.keys(D);
+  if(ST.view==="menu"){
+    if(!ST.sel)ST.sel=new Set(names);
+    const n=names.filter(x=>ST.sel.has(x)).reduce((s,x)=>s+D[x].questions.length,0);
+    a.innerHTML=W("SECRET ROOM",`${HD("🚪 나의 학습 공간",`<button class="btn nav" id="sx">돌아가기</button>`,"비밀의 문 · 나만 들어올 수 있어요")}<div class="hr"></div>
+    <div style="font-size:20px;margin-bottom:8px">풀 과목</div>
+    ${names.length?names.map(x=>`<label class="chkrow" style="margin:6px 4px"><input type="checkbox" data-sj="${esc(x)}" ${ST.sel.has(x)?"checked":""}><span><b>${esc(x)}</b> · ${D[x].questions.length}문제 <span class="wait" style="font-size:16px">${esc(D[x].desc||"")}</span></span></label>`).join(""):'<div class="wait">아직 문제가 없어요.</div>'}
+    <div class="chips" style="margin:14px 0 6px"><button class="tog ${ST.order==="shuffle"?"sel":""}" data-ord="shuffle">🔀 섞어서 풀기</button><button class="tog ${ST.order==="seq"?"sel":""}" data-ord="seq">➡️ 순서대로 풀기</button></div>
+    <div class="wait" style="font-size:16px;margin:0 4px 10px">답을 확인한 뒤 복습용 필기를 쓰고, '다시 풀기'로 표시한 문제만 남을 때까지 반복해요. 복습용 필기는 이 기기에 저장돼요.</div>
+    <div class="row"><div style="font-size:20px">선택한 문제 <b>${n}</b>개</div><button class="btn" id="sgo" ${n?"":"disabled"}>시작</button></div>`);
+    $("#sx").onclick=()=>{ST=null;render()};
+    a.querySelectorAll("[data-sj]").forEach(c=>c.onchange=()=>{c.checked?ST.sel.add(c.dataset.sj):ST.sel.delete(c.dataset.sj);render()});
+    a.querySelectorAll("[data-ord]").forEach(b=>b.onclick=()=>{ST.order=b.dataset.ord;render()});
+    $("#sgo").onclick=()=>{let dk=[];names.filter(x=>ST.sel.has(x)).forEach(x=>D[x].questions.forEach((_,i)=>dk.push({sj:x,i})));
+      if(ST.order==="shuffle")stShuf(dk);
+      Object.assign(ST,{view:"quiz",deck:dk,pos:0,next:[],round:1,rev:false,ans:""});render()};
+    return}
+  if(ST.view==="round"){
+    a.innerHTML=W("SECRET ROOM",`${HD("🔁 "+ST.round+"회차 끝","")}<div style="font-size:22px;margin:10px 4px 22px">다시 풀 문제는 <b style="color:#c9433a">${ST.left}</b>문제 입니다.</div><div class="row"><button class="btn nav" id="sx">그만하기</button><button class="btn" id="sgo">다음 회차 시작</button></div>`);
+    $("#sx").onclick=()=>{ST.view="menu";render()};
+    $("#sgo").onclick=()=>{ST.deck=ST.order==="shuffle"?stShuf(ST.next):ST.next.slice().sort((x,y)=>x.sj===y.sj?x.i-y.i:0);ST.next=[];ST.pos=0;ST.round++;ST.view="quiz";render()};
+    return}
+  if(ST.view==="done"){
+    a.innerHTML=W("SECRET ROOM",`${HD("🎉 다 끝났어요!","")}<div style="font-size:22px;margin:10px 4px 6px">틀린 것이 없습니다.</div><div style="font-size:22px;margin:0 4px 22px">(-☆^-^)-☆</div><div class="row"><button class="btn nav" id="sx">돌아가기</button><button class="btn" id="sgo">다시 고르기</button></div>`);
+    $("#sx").onclick=()=>{ST=null;render()};$("#sgo").onclick=()=>{ST.view="menu";render()};
+    return}
+  const it=ST.deck[ST.pos],q=stItem(it),note=stNotes()[it.sj+"|"+q.q]||"",parts=q.a.split(" / ");
+  a.innerHTML=W("SECRET ROOM",`${HD(`📝 ${esc(it.sj)}`,`<button class="btn nav" id="sx">그만하기</button>`,`${ST.round}회차 · <b>${ST.pos+1}</b>번 / ${ST.deck.length}문제`)}<div class="hr"></div>
+    <div class="row" style="margin:0 0 8px"><div style="font-size:18px">${q.star?'<span class="badge">⭐ 꼭 알아두기</span>':""}</div>
+      <span id="srcb" class="btn nav srcb ${ST.rev?"":"off"}" tabindex="0" role="button" aria-disabled="${!ST.rev}" title="${ST.rev?"마우스를 올리면 필기 사진이 보여요 (클릭하면 고정)":"정답을 확인하면 볼 수 있어요"}">📖 해당 내용보기</span></div>
+    <div class="qbox">${esc(q.q)}</div>
+    <label for="sa" style="margin-top:14px">내 답</label><textarea id="sa" ${ST.rev?"disabled":""}>${esc(ST.ans||"")}</textarea>
+    ${ST.rev?`<div class="abox"><div class="wait" style="font-size:16px">정답</div>${parts.map(p=>`<div>• ${esc(p)}</div>`).join("")}</div>
+      ${note?`<div class="wait" style="font-size:16px;margin:10px 4px 0">지난 복습 필기: ${esc(note)}</div>`:""}
+      <label for="sn">복습용 필기</label><textarea id="sn" style="height:90px"></textarea>
+      <div class="row" style="margin-top:10px"><button class="btn" id="sok">✅ 이제 알겠다 (다시 안 풀기)</button><button class="btn on" id="sre">🔁 다시 풀기</button></div>`
+    :`<div class="row" style="margin-top:10px"><span class="wait" style="font-size:16px">Ctrl+Enter로도 정답을 볼 수 있어요</span><button class="btn" id="sshow">정답 확인</button></div>`}
+    <div id="spop" class="spop" hidden></div>`);
+  $("#sx").onclick=()=>{ST.view="menu";render()};
+  const sb=$("#srcb");
+  if(ST.rev){
+    sb.onmouseenter=()=>stPop(true);sb.onmouseleave=()=>stPop(false);sb.onfocus=()=>stPop(true);sb.onblur=()=>stPop(false);
+    sb.onclick=()=>{stPin=!stPin;stPop(true);if(!stPin)$("#spop").hidden=true};
+    sb.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();sb.click()}};
+    const p=$("#spop");p.onmouseenter=()=>clearTimeout(stTm);p.onmouseleave=()=>stPop(false);
+    $("#sok").onclick=()=>{stNext(false);render()};$("#sre").onclick=()=>{stNext(true);render()};
+    $("#sn").focus()}
+  else{
+    const show=()=>{ST.ans=$("#sa").value;ST.rev=true;render()};
+    $("#sshow").onclick=show;$("#sa").onkeydown=e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey))show()};
+    $("#sa").focus()}
+}
 function render(){
   const a=$("#app");dockShow(!!(U&&S));if(!(U&&S&&S.phase==="scold"))Brief.hide();
   if(!U){
@@ -298,6 +379,7 @@ function render(){
     $("#go").onclick=go;$("#pw").onkeydown=e=>{if(e.key==="Enter")go()};$("#un").onkeydown=e=>{if(e.key==="Enter")$("#pw").focus()};
     return;
   }
+  if(ST){studyRender(a);return}
   if(C){
     const cur=C.find(x=>x.name===tabName)||C[0];
     a.innerHTML=W("CARDS",`${HD("문제 관리",`<button id="dl" class="btn nav">cards.json 내려받기</button><button id="cb" class="btn nav">돌아가기</button>`)}${errH()}
@@ -340,12 +422,13 @@ function render(){
     <div class="wait" style="font-size:16px;margin:0 4px 8px">방에 들어가 같이 풀거나, 새 방을 만들어서 혼자 풀 수 있어요. 시험이 시작된 방에는 들어갈 수 없어요.</div>
     <div id="roomlist"></div>
     <div style="font-size:20px;margin:22px 0 8px">캐릭터를 골라 주세요</div>
-    <div class="picker">${CH.map(c=>`<button class="tile ${c===char?"sel":""}" data-c="${esc(c)}" aria-pressed="${c===char}">${av(c,64)}<span class="tt">${esc(tt(c))}</span><span class="nm">${esc(c)}</span></button>`).join("")}</div>
+    <div class="picker">${CH.map(c=>`<button class="tile ${c===char?"sel":""}" data-c="${esc(c)}" aria-pressed="${c===char}">${av(c,64)}<span class="tt">${esc(tt(c))}</span><span class="nm">${esc(c)}</span></button>`).join("")}${U.study?`<button class="tile" id="door" title="비밀의 문">${DOOR}<span class="tt">🤫 쉿</span><span class="nm">비밀의 문</span></button>`:""}</div>
     ${errH()}`)+(U.admin?adminHTML():"");
     drawRooms();
     a.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>{char=b.dataset.c;render()});
     $("#newroom").onclick=()=>{err="";send({t:"join",new:true,char})};
     $("#hist").onclick=()=>send({t:"history"});
+    if($("#door"))$("#door").onclick=()=>send({t:"study_get"});
     $("#out").onclick=()=>{sv("");ws.close()};
     if(U.admin){
       $("#cm").onclick=()=>send({t:"cards_get"});
